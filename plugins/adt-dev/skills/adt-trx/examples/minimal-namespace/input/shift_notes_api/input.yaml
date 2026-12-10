@@ -1,0 +1,8 @@
+input_node_type: shift_notes_api
+name: Shift Notes API
+description: "Authenticated entry point for recording shift handover notes."
+allowed_sources:
+  - "perm/org:andorean/admin/a:write"
+  - "perm/org:andorean/plugin_shift_notes/a:write"
+input_events:
+  - shift_note.recorded

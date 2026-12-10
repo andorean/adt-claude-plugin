@@ -1,0 +1,87 @@
+# ADT-Control Developer Setup (`adt-dev`)
+
+The `adt-dev` plugin is an **opt-in** developer package in the `andorean/adt-claude-plugin` marketplace. Regular operational users only install `adt-cli@andorean-adt`; developers who want to author, test, and hot-deploy custom frontend apps/components, isolated FastAPI backend services, and TRX2 workflows also install `adt-dev@andorean-adt`.
+
+## 1. Install the `adt-dev` Claude Plugin
+
+**Claude Code (terminal):**
+
+```text
+/plugin marketplace add andorean/adt-claude-plugin
+/plugin install adt-dev@andorean-adt
+```
+
+Or from your shell:
+
+```sh
+claude plugin marketplace add andorean/adt-claude-plugin
+claude plugin install adt-dev@andorean-adt
+```
+
+**Claude Desktop (Code tab):** merge into `~/.claude/settings.json`:
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "andorean-adt": {
+      "source": { "source": "github", "repo": "andorean/adt-claude-plugin" }
+    }
+  },
+  "enabledPlugins": {
+    "adt-cli@andorean-adt": true,
+    "adt-dev@andorean-adt": true
+  }
+}
+```
+
+## 2. Install Developer CLIs (`adt-plugin` & `trx`)
+
+Run `/adt-dev:install` inside Claude, or install directly from your ADT-Control server:
+
+```sh
+# Install adt-plugin (SHA-256 verified)
+curl -fsSL https://adt.andorean.com/api/cli/install.sh | ADT_API_URL=https://adt.andorean.com sh -s -- adt-plugin
+
+# Check version
+adt-plugin version
+```
+
+For `trx`, `/adt-dev:install` uses your server's `/api/cli/dist/trx` if available and otherwise links the pure-Python stdlib `trx` wrapper bundled inside `plugins/adt-dev/bin/trx` into `~/.local/bin/trx` (requires only Python 3.9+, zero `pip install` or Go toolchain).
+
+> **Optional (`esbuild`):** Plain ESM (`frontend/entry.js`) works with zero Node dependencies. Install `esbuild` (`npm install -g esbuild` or project-local `node_modules/.bin/esbuild`) only if you want `adt-plugin push` to compile TypeScript/TSX (`frontend/index.tsx`).
+
+## 3. Sign In
+
+Run `/adt-dev:login` or from your shell:
+
+```sh
+adt-plugin login --server https://adt.andorean.com
+trx login --server https://adt.andorean.com
+```
+
+> **Permissions required:**
+> - Pushing/deleting custom plugins requires **organization admin `write`** permission on `<org_id>` (`perm/org:<org_id>/admin/a:write`).
+> - Deploying custom TRX namespaces requires org membership + `custom__org__<org_id>__<plugin_id>` naming.
+
+## 4. What `adt-dev` Gives Claude
+
+### Slash Commands
+- `/adt-dev:install [<url>]` — Install or update `adt-plugin` and `trx`.
+- `/adt-dev:login [--server <url>]` — Authenticate `adt-plugin` and `trx`.
+- `/adt-dev:init <plugin_id> [--org <org_id>] [--with-backend] [--with-trx]` — Scaffold a new plugin package.
+- `/adt-dev:test [--dir <path>] [--org <org_id>]` — Run manifest validation, backend ASGI tests, and `trx validate`.
+- `/adt-dev:deploy [--dir <path>] [--org <org_id>]` — Validate, deploy `trx/` (if any), hot-push the bundle (~2s), smoke-test, and print direct links to the live app/screen.
+
+### Modular Skills (Loaded On Demand)
+| Skill | Scope |
+|---|---|
+| `adt-dev` | Package structure, `adt-plugin.json`, CLI workflow, testing, deploy, and live links |
+| `adt-frontend` | `@adt/sdk` components, UI primitives, `en`/`mn` i18n, new apps/screens & extending existing apps/screens |
+| `adt-backend` | Isolated FastAPI `APIRouter` services on `custom-service-pod`, route ACLs, and `tools.json` for Chat/`adt` CLI/vShell |
+| `adt-trx` | TRX2 `StateNode`s, `EventType`s, `InputNode`s, `ConnectNode`s, V8 JS policies, `secret_slots`, and TRX proxy bridge |
+
+## 5. Try Your First Prompt
+
+In a new Claude session:
+
+> *"Build a custom ADT plugin called `shift_notes` for org `andorean` with a frontend screen to create and view shift handover notes, a FastAPI backend endpoint + chat tool, test it locally, deploy it to staging, and give me the link to open it."*

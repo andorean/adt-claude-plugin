@@ -1,0 +1,20 @@
+state_node_type: ShiftNote
+name: Shift Handover Note
+description: "Persistent shift handover record keyed by shift_id and note_id."
+instance_id: "<shift_id>:<note_id>"
+components:
+  - component_id: details
+    display_name: Note Details
+    description: "Author, shift, severity, and handover message."
+    retention:
+      max_states: 20
+  - component_id: ack
+    display_name: Acknowledgement
+    description: "Incoming supervisor acknowledgement state."
+    retention:
+      max_states: 10
+indexes:
+  - index_name: shift_note_by_shift
+    component_source: details
+    fields:
+      - shift_id

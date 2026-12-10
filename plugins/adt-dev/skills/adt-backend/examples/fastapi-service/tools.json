@@ -1,0 +1,22 @@
+[
+  {
+    "name": "ore_calc_summarize",
+    "description": "Compute count, sum, average, min, and max for numeric ore grade assay values.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "values": {
+          "type": "array",
+          "items": { "type": "number" },
+          "description": "List of numeric assay grade values."
+        }
+      },
+      "required": ["values"]
+    },
+    "execution": {
+      "mode": "plugin_service",
+      "method": "POST",
+      "path": "/calculate"
+    }
+  }
+]

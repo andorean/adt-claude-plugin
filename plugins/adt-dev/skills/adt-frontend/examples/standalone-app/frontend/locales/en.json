@@ -1,0 +1,11 @@
+{
+  "shift_notes": {
+    "title": "Shift Handover Notes",
+    "entries": "entries",
+    "noteLabel": "New handover note",
+    "notePlaceholder": "Equipment status, safety alerts...",
+    "addButton": "Add Note",
+    "saved": "Note added",
+    "empty": "No handover notes recorded yet."
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "fleet_kpi_ext": {
+    "title": "Custom Fleet KPIs",
+    "subtitle": "Mounted as an extra screen inside an existing application using sdk.applicationRegistry.addScreen()."
+  }
+}

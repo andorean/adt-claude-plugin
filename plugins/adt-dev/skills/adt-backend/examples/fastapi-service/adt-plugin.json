@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0",
+  "plugin_id": "ore_calc",
+  "name": "Ore Grade Calculator",
+  "description": "Full-stack example with FastAPI backend/service.py on custom-service-pod, @adt/sdk UI, and plugin_service tool.",
+  "core_api_version": ">=1.5.0 <2.0.0",
+  "frontend": {
+    "entry": "frontend/entry.js",
+    "applications": ["ore_calc"],
+    "components": ["ore_calc_panel"],
+    "i18n_namespaces": ["ore_calc"]
+  },
+  "backend": {
+    "mode": "custom_service",
+    "runtime": "python3",
+    "entry": "backend/service.py",
+    "timeout_sec": 15,
+    "routes": [
+      { "path": "/health", "methods": ["GET"], "permissions": [["plugin_ore_calc", "read"]] },
+      { "path": "/calculate", "methods": ["POST"], "permissions": [["plugin_ore_calc", "write"]] }
+    ]
+  },
+  "permissions": [
+    ["plugin_ore_calc", "read"],
+    ["plugin_ore_calc", "write"]
+  ]
+}

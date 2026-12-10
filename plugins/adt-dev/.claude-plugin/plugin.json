@@ -1,0 +1,10 @@
+{
+  "name": "adt-dev",
+  "version": "0.1.0",
+  "description": "Opt-in ADT-Control developer toolkit: scaffold, author, test, package, and hot-deploy custom frontend apps/components, FastAPI backend services, and TRX2 workflows.",
+  "author": {
+    "name": "Andorean"
+  },
+  "repository": "https://github.com/andorean/adt-claude-plugin",
+  "license": "MIT"
+}

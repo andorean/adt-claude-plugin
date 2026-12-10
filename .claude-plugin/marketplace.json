@@ -11,6 +11,12 @@
       "source": "./plugins/adt-cli",
       "description": "Run ADT-Control tools via the adt CLI with on-demand tool discovery and minimal prompt context.",
       "category": "operations"
+    },
+    {
+      "name": "adt-dev",
+      "source": "./plugins/adt-dev",
+      "description": "Opt-in developer toolkit to scaffold, test, package, and hot-deploy custom ADT-Control frontend apps/components, FastAPI backend services, and TRX2 workflows via adt-plugin and trx CLIs.",
+      "category": "development"
     }
   ]
 }

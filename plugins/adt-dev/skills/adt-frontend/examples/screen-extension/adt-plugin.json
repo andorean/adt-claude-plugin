@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0",
+  "plugin_id": "fleet_kpi_ext",
+  "name": "Fleet KPI Extension",
+  "description": "Example custom plugin that adds a new screen to an existing ADT application without creating a separate top-level app.",
+  "core_api_version": ">=1.5.0 <2.0.0",
+  "frontend": {
+    "entry": "frontend/entry.js",
+    "applications": [],
+    "components": ["fleet_kpi_ext_panel"],
+    "i18n_namespaces": ["fleet_kpi_ext"]
+  },
+  "backend": {
+    "mode": "none"
+  },
+  "permissions": [
+    ["plugin_fleet_kpi_ext", "read"]
+  ]
+}

@@ -1,0 +1,4 @@
+event_type: shift_note.recorded
+name: Shift Note Recorded
+description: "Records or updates a shift handover note."
+payload_type: ShiftNoteRecordedPayload

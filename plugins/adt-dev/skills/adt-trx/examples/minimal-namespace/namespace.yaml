@@ -1,0 +1,13 @@
+namespace_id: custom__org__andorean__shift_notes
+version: 0
+description: "Minimal persistent Shift Handover Notes TRX2 workflow example for custom ADT plugins."
+acls:
+  read_roles:
+    - "perm/org:andorean/admin/a:read"
+    - "perm/org:andorean/admin/a:write"
+    - "perm/org:andorean/plugin_shift_notes/a:read"
+  write_roles:
+    - "perm/org:andorean/admin/a:write"
+    - "perm/org:andorean/plugin_shift_notes/a:write"
+  admin_roles:
+    - "perm/org:andorean/admin/a:write"

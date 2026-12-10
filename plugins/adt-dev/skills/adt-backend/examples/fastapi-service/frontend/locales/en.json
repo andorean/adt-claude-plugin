@@ -1,0 +1,9 @@
+{
+  "ore_calc": {
+    "title": "Ore Grade Calculator",
+    "backendLive": "FastAPI Service",
+    "valuesLabel": "Assay grades (comma-separated)",
+    "runButton": "Calculate",
+    "result": "Result"
+  }
+}

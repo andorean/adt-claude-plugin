@@ -1,0 +1,21 @@
+state_nodes:
+  - state_node_type: ShiftNote
+    inputs:
+      - input_event_type: shift_note.recorded
+        policies:
+          - policy_id: shift_note_recorded
+            name: Save Shift Handover Note
+            description: "Persists note details and initializes acknowledgement state."
+            language: js
+            script_path: policies/shift_note.recorded.js
+            function_name: onEvent
+        read_components:
+          - details
+          - ack
+        write_components:
+          - details
+          - ack
+        instance_mapping:
+          params:
+            shift_id: "payload.shift_id"
+            note_id: "payload.note_id"

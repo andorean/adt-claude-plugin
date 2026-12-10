@@ -1,0 +1,6 @@
+{
+  "fleet_kpi_ext": {
+    "title": "Флотын нэмэлт KPI",
+    "subtitle": "Одоо байгаа апп дотор sdk.applicationRegistry.addScreen() ашиглан нэмэгдсэн дэлгэц."
+  }
+}

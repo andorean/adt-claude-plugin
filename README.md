@@ -130,6 +130,16 @@ Before sharing this plugin with users, check that the server is ready:
 - **Checksum-verified installs:** the install script checks SHA-256 hashes before installing anything.
 - **No secret exposure:** the plugin's skill and hook never read or print your token.
 
+## Building Custom Apps & Plugins (`adt-dev`)
+
+Most users only need `adt-cli` above. If you are building custom frontend apps/components, isolated FastAPI backend services, or TRX2 event workflows for your organization, install the separate opt-in developer plugin from the same marketplace:
+
+```text
+/plugin install adt-dev@andorean-adt
+```
+
+See [Developer Setup (`adt-dev`)](docs/DEV_SETUP.md) for `adt-plugin` / `trx` CLI installation, authoring skills, testing, and ~2-second hot deployment.
+
 ## MCP Support
 
 An MCP version (`adt mcp`) is planned but not yet included in published `adt` builds. See [MCP clients](docs/MCP_CLIENTS.md).

@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "plugin_id": "shift_notes",
+  "name": "Shift Notes",
+  "description": "Standalone custom ADT app example using @adt/sdk primitives and bilingual en/mn locales.",
+  "core_api_version": ">=1.5.0 <2.0.0",
+  "frontend": {
+    "entry": "frontend/entry.js",
+    "applications": ["shift_notes"],
+    "components": ["shift_notes_panel"],
+    "i18n_namespaces": ["shift_notes"]
+  },
+  "backend": {
+    "mode": "none"
+  },
+  "permissions": [
+    ["plugin_shift_notes", "read"],
+    ["plugin_shift_notes", "write"]
+  ]
+}

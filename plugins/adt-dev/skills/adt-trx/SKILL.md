@@ -1,0 +1,40 @@
+---
+name: adt-trx
+description: Author, validate, test, and deploy TRX2 event-driven workflows (`namespace.yaml`, `StateNode` entities/components/indexes, `EventType`s, `InputNode`s, `ConnectNode`s + Python plugins + `secret_slots`, `flows/manifest.yaml`, and V8 JS policies) for custom ADT-Control plugins. Invoke whenever building persistent state, event workflows, timers, or secret-backed connectors on TRX2.
+---
+
+# TRX2 Workflow & Persistence Development (`adt-trx`)
+
+TRX2 is ADT-Control's event-sourced state engine. Use TRX2 inside a custom plugin (`trx/` directory + `backend.mode: "trx_namespace"` in `adt-plugin.json`) whenever your app needs **persistent entities, audit history, secondary indexes, scheduled timers, or secret-backed external connectors**.
+
+## 1. Core Building Blocks (At a Glance)
+
+| Concept | Directory | Purpose |
+|---|---|---|
+| **Namespace** | `trx/namespace.yaml` | Root ID (`custom__org__<org_id>__<plugin_id>`), version, and RBAC `acls` |
+| **StateNode (Entity)** | `trx/state/<entity>/{state.yaml, types.ts}` | Persistent entity keyed by `instance_id`, split into independent `components[]` + optional secondary `indexes[]` |
+| **EventType** | `trx/events/<domain>/<action>/{event.yaml, types.ts}` | Typed immutable business event (`<domain>.<action>`) |
+| **InputNode** | `trx/input/<name>/input.yaml` | Entry point (HTTP API or periodic `interval_sec` timer) with `allowed_sources` |
+| **ConnectNode** | `trx/connect/<name>/connect.yaml` | Side-effect node invoking Python plugins on `agent-pod-trx` with `secret_slots` |
+| **Flow Graph** | `trx/flows/manifest.yaml` | Explicit wiring: `input_event_type` → `read_components` / `write_components` → `policies/*.js` → `output_event_types` |
+| **Policy** | `trx/policies/*.js` | Deterministic V8 JS `onEvent(event, trx)` (state transitions & event emission) |
+
+## 2. Read the Right Reference Before Writing Code
+
+- **Namespace naming, `StateNode` entities, components & indexes:** [references/namespace-and-entities.md](references/namespace-and-entities.md)
+- **`EventType`s & `InputNode`s (API & timers):** [references/events-and-inputs.md](references/events-and-inputs.md)
+- **`flows/manifest.yaml` & V8 JS policies (`onEvent`):** [references/flows-and-policies.md](references/flows-and-policies.md)
+- **`ConnectNode`s, Python plugins & v2 `secret_slots`:** [references/connect-and-secrets.md](references/connect-and-secrets.md)
+- **Validating, deploying, testing & calling via `adt-control` TRX proxy:** [references/trx-deploy-and-test.md](references/trx-deploy-and-test.md)
+
+## 3. Working Example (Copy & Adapt)
+
+- Complete validated `custom__org__andorean__shift_notes` namespace: [examples/minimal-namespace/](examples/minimal-namespace/namespace.yaml)
+
+## 4. Mandatory Rules
+
+1. **Strict custom namespace ID:** Must be `custom__org__<org_id>__<plugin_id>` so `adt-control`'s `TrxPluginBridge` allows proxying `/api/orgs/{org}/plugins/{id}/trx/*`.
+2. **Start new namespaces at `version: 0`** (or keep local `version` synced with the server via `trx sync` before redeploying).
+3. **Never use deprecated `role/` ACL prefixes** — always use `perm/org:<org_id>/<role>/a:<action>` or `svc/<service_account_id>`.
+4. **Always run `trx validate --dir <path>/trx`** before `trx deploy`.
+5. **Keep StateNode policies pure & deterministic:** no network calls inside StateNode JS policies (all I/O goes in a `ConnectNode` Python plugin).
