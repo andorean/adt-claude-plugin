@@ -80,6 +80,11 @@ trx login --server https://adt.andorean.com
 | `adt-backend` | Isolated FastAPI `APIRouter` services on `custom-service-pod`, route ACLs, and `tools.json` for Chat/`adt` CLI/vShell |
 | `adt-trx` | TRX2 `StateNode`s, `EventType`s, `InputNode`s, `ConnectNode`s, V8 JS policies, `secret_slots`, and TRX proxy bridge |
 
+> **Layer selection rule of thumb:**
+> - **Frontend-only (`frontend/`):** Enough for most cases — fetch from existing APIs and display custom screens, dashboards, or widgets.
+> - **Add Backend (`backend/service.py` + `tools.json`):** Use when you need more complex data aggregation/computation or want to expose custom tools to Chat, `adt` CLI, and vShell.
+> - **Add TRX2 (`trx/`):** Often unnecessary — use specifically when you need workflows, stateful logic/persistent entities, timers, or secret-backed connectors.
+
 ## 5. Try Your First Prompt
 
 In a new Claude session:

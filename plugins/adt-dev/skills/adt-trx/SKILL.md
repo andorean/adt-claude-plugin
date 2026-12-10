@@ -5,7 +5,9 @@ description: Author, validate, test, and deploy TRX2 event-driven workflows (`na
 
 # TRX2 Workflow & Persistence Development (`adt-trx`)
 
-TRX2 is ADT-Control's event-sourced state engine. Use TRX2 inside a custom plugin (`trx/` directory + `backend.mode: "trx_namespace"` in `adt-plugin.json`) whenever your app needs **persistent entities, audit history, secondary indexes, scheduled timers, or secret-backed external connectors**.
+TRX2 is ADT-Control's event-sourced state engine.
+
+> **When to use TRX2:** In many cases a custom plugin does **not** need a TRX setup — use frontend-only (`adt-frontend`) for reading/displaying existing APIs, or `backend/service.py` (`adt-backend`) for stateless data aggregation and tools. Use TRX2 (`trx/` directory + `backend.mode: "trx_namespace"` in `adt-plugin.json`) specifically when you need **workflows**, **stateful business logic / persistent entities**, audit history, secondary indexes, scheduled timers, or `secret_slots`-backed external connectors.
 
 ## 1. Core Building Blocks (At a Glance)
 

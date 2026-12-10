@@ -7,6 +7,8 @@ description: Author custom ADT-Control backend services (`backend/service.py` us
 
 Custom backend services run inside the isolated **`custom-service-pod`** (`python:3.12-slim` + FastAPI + Pydantic + `httpx`, ephemeral Linux UID per call, zero core/LLM secrets). You write standard FastAPI `APIRouter` code in `backend/service.py` inside the exact same plugin directory as your frontend — pushed in ~2 seconds via `adt-plugin push` with zero Docker rebuild.
 
+> **When to add a backend service:** If your UI only needs to read and display existing ADT-Control APIs, stay **frontend-only** (`backend.mode: "none"`). Add `backend/service.py` when you need more complex server-side data aggregation/computation, external HTTPS integrations, or want to make custom server-side tools available in Chat, `adt` CLI, and vShell via `tools.json`. For workflows or stateful/persistent entities, use `adt-trx` instead.
+
 ## 1. Authoring Contract (`backend/service.py`)
 
 Export a FastAPI `router = APIRouter()` and read the verified caller identity from `request.state.auth` (`AuthContext`):

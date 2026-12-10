@@ -7,13 +7,18 @@ description: Build, package, validate, test, and hot-deploy custom ADT-Control p
 
 Use this skill as the **orchestrator** when building, testing, packaging, or deploying custom code for an organization on ADT-Control. Custom plugins push via `adt-plugin push` and hot-reload into open browser tabs in **~2 seconds** with zero core Docker rebuild or pod restart.
 
-## 1. Choose the Right Architecture (Decision Tree)
+## 1. Choose the Right Architecture (Start Minimal)
+
+**Guideline — do not over-engineer:**
+- **Frontend-only is enough for most cases (`backend.mode: "none"`):** If the goal is to fetch information from existing ADT-Control APIs (`sdk.http`) and render a screen, dashboard, chart, or widget, build **only `frontend/`**. Do not add a backend service or TRX setup when existing APIs already provide the data.
+- **Add a Backend Service (`backend.mode: "custom_service"`) when needed:** Add `backend/service.py` (+ `tools.json`) when you need more complex server-side data aggregation/computation, external HTTPS calls, or want to expose custom tools to Chat, `adt` CLI, and vShell.
+- **Add TRX2 (`backend.mode: "trx_namespace"`) only for workflows or stateful logic:** In many cases there is **no need for a TRX setup**. Only add `trx/` when you genuinely need event-driven **workflows**, **stateful logic / persistent entities** (state machines, audit history, secondary indexes), scheduled timers, or `secret_slots`-backed connectors.
 
 | What the user needs | Layers to build | `backend.mode` | Skills to load |
 |---|---|---|---|
-| Custom UI screen, widget, chart, or new app calling existing APIs | `frontend/` (+ optional `tools.json`) | `"none"` | `adt-frontend` |
-| UI + custom Python computation / external HTTPS API + LLM/CLI tools | `frontend/` + `backend/service.py` + `tools.json` | `"custom_service"` | `adt-frontend` + `adt-backend` |
-| Persistent entities, state machines, timers, audit history, or `TrxSecrets` connectors | `frontend/` + `trx/` (+ optional `tools.json`) | `"trx_namespace"` | `adt-frontend` + `adt-trx` |
+| **Most cases:** Fetch data from existing APIs and display UI (new app, screen, widget, chart) | `frontend/` (+ optional frontend `tools.json`) | `"none"` | `adt-frontend` |
+| Complex data aggregation/computation, external HTTPS API, or server-side Chat/CLI tools | `frontend/` + `backend/service.py` + `tools.json` | `"custom_service"` | `adt-frontend` + `adt-backend` |
+| Workflows, stateful business logic, persistent entities, audit history, timers, or `secret_slots` connectors | `frontend/` + `trx/` (+ optional `tools.json`) | `"trx_namespace"` | `adt-frontend` + `adt-trx` |
 
 > Need both a FastAPI service AND TRX persistence? Start with `backend.mode: "trx_namespace"` if persistence/events are primary, or deploy the `trx/` namespace alongside a UI that calls `/api/orgs/{org}/plugins/{id}/trx/*`.
 
