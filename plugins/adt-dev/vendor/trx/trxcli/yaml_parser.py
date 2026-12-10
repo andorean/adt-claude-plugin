@@ -355,3 +355,90 @@ def parse_yaml_builtin(text: str) -> Any:
 
     val, _ = parse_block(0, 0)
     return val
+
+
+_YAML_UNSAFE_SCALARS = frozenset({"true", "false", "yes", "no", "on", "off", "null", "~", ""})
+
+
+def _format_yaml_scalar(value: Any) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return str(value)
+    s = str(value)
+    lower = s.lower()
+    needs_quote = (
+        lower in _YAML_UNSAFE_SCALARS
+        or s != s.strip()
+        or any(ch in s for ch in (":", "#", "{", "}", "[", "]", ",", "&", "*", "!", "|", ">", "'", '"', "%", "@", "`", "\n", "\r", "\t"))
+        or s.startswith(("-", "?"))
+    )
+    if not needs_quote:
+        try:
+            float(s)
+            needs_quote = True
+        except ValueError:
+            pass
+    if needs_quote:
+        return json.dumps(s, ensure_ascii=False)
+    return s
+
+
+def _emit_yaml_lines(value: Any, indent: int) -> List[str]:
+    pad = " " * indent
+    if isinstance(value, dict):
+        if not value:
+            return [f"{pad}{{}}"]
+        lines: List[str] = []
+        for k, v in value.items():
+            key_s = _format_yaml_scalar(str(k))
+            if isinstance(v, dict):
+                if not v:
+                    lines.append(f"{pad}{key_s}: {{}}")
+                else:
+                    lines.append(f"{pad}{key_s}:")
+                    lines.extend(_emit_yaml_lines(v, indent + 2))
+            elif isinstance(v, list):
+                if not v:
+                    lines.append(f"{pad}{key_s}: []")
+                else:
+                    lines.append(f"{pad}{key_s}:")
+                    lines.extend(_emit_yaml_lines(v, indent + 2))
+            else:
+                lines.append(f"{pad}{key_s}: {_format_yaml_scalar(v)}")
+        return lines
+    if isinstance(value, list):
+        if not value:
+            return [f"{pad}[]"]
+        lines = []
+        for item in value:
+            if isinstance(item, dict):
+                if not item:
+                    lines.append(f"{pad}- {{}}")
+                else:
+                    sub = _emit_yaml_lines(item, indent + 2)
+                    first = sub[0][indent + 2 :]
+                    lines.append(f"{pad}- {first}")
+                    lines.extend(sub[1:])
+            elif isinstance(item, list):
+                if not item:
+                    lines.append(f"{pad}- []")
+                else:
+                    lines.append(f"{pad}-")
+                    lines.extend(_emit_yaml_lines(item, indent + 2))
+            else:
+                lines.append(f"{pad}- {_format_yaml_scalar(item)}")
+        return lines
+    return [f"{pad}{_format_yaml_scalar(value)}"]
+
+
+def dump_yaml(value: Any) -> str:
+    """Serialize Python primitives to clean deterministic YAML (stdlib fallback when PyYAML is absent)."""
+    try:
+        import yaml  # type: ignore[import-not-found]
+
+        return yaml.safe_dump(value, sort_keys=False, allow_unicode=True)
+    except ModuleNotFoundError:
+        return "\n".join(_emit_yaml_lines(value, 0)) + "\n"

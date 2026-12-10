@@ -11,7 +11,19 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .errors import CLIError, VALID_TARGET_CONNECTOR_TYPES
 from .secrets_cmd import is_blocked_env_key, validate_entry_key, validate_env_key, validate_slot_name
-from .yaml_parser import load_yaml
+from .yaml_parser import dump_yaml, load_yaml
+
+_CONFLICT_START_RE = re.compile(r"^<<<<<<< ", re.MULTILINE)
+_CONFLICT_SEP_RE = re.compile(r"^=======\r?$", re.MULTILINE)
+_CONFLICT_END_RE = re.compile(r"^>>>>>>> ", re.MULTILINE)
+
+
+def has_git_conflict_markers(text: str) -> bool:
+    return bool(
+        _CONFLICT_START_RE.search(text)
+        and _CONFLICT_SEP_RE.search(text)
+        and _CONFLICT_END_RE.search(text)
+    )
 
 MAX_PLUGIN_BUNDLE_FILES = 200
 MAX_PLUGIN_BUNDLE_UNCOMPRESSED_BYTES = 16 * 1024 * 1024
@@ -576,4 +588,87 @@ def validate_bundle(bundle: Dict[str, Any]) -> List[str]:
             f"plugin bundle size {plugin_total_bytes} bytes exceeds {MAX_PLUGIN_BUNDLE_UNCOMPRESSED_BYTES}-byte limit"
         )
 
+    for rel_path, content in sorted(policies_map.items()):
+        if isinstance(content, str) and has_git_conflict_markers(content):
+            errs.append(f"unresolved merge conflict markers in {rel_path}")
+    for rel_path, content in sorted((bundle.get("schemas") or {}).items()):
+        if isinstance(content, str) and has_git_conflict_markers(content):
+            errs.append(f"unresolved merge conflict markers in {rel_path}")
+
     return errs
+
+
+def _strip_empty_fields(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        return {k: _strip_empty_fields(v) for k, v in obj.items() if v is not None}
+    if isinstance(obj, list):
+        return [_strip_empty_fields(v) for v in obj]
+    return obj
+
+
+def unpack_bundle_to_files(bundle: Dict[str, Any]) -> Dict[str, bytes]:
+    """Unpack a TRX2 bundle JSON dict back into the canonical editable namespace directory tree."""
+    files: Dict[str, bytes] = {}
+
+    cfg = bundle.get("config")
+    if isinstance(cfg, dict):
+        files["namespace.yaml"] = dump_yaml(_strip_empty_fields(cfg)).encode("utf-8")
+
+    manifest = bundle.get("manifest")
+    if isinstance(manifest, dict):
+        files["flows/manifest.yaml"] = dump_yaml(_strip_empty_fields(manifest)).encode("utf-8")
+
+    for st_name, defn in sorted((bundle.get("state_nodes") or {}).items()):
+        if not st_name or not isinstance(defn, dict):
+            continue
+        safe_name = _clean_rel_path(str(st_name))
+        files[f"state/{safe_name}/state.yaml"] = dump_yaml(_strip_empty_fields(defn)).encode("utf-8")
+
+    for ev_name, defn in sorted((bundle.get("event_types") or {}).items()):
+        if not ev_name or not isinstance(defn, dict):
+            continue
+        rel_dir = _clean_rel_path(str(ev_name).replace(".", "/"))
+        files[f"events/{rel_dir}/event.yaml"] = dump_yaml(_strip_empty_fields(defn)).encode("utf-8")
+
+    for in_name, defn in sorted((bundle.get("input_nodes") or {}).items()):
+        if not in_name or not isinstance(defn, dict):
+            continue
+        safe_name = _clean_rel_path(str(in_name))
+        files[f"input/{safe_name}/input.yaml"] = dump_yaml(_strip_empty_fields(defn)).encode("utf-8")
+
+    for cn_name, defn in sorted((bundle.get("connect_nodes") or {}).items()):
+        if not cn_name or not isinstance(defn, dict):
+            continue
+        safe_name = _clean_rel_path(str(cn_name))
+        files[f"connect/{safe_name}/connect.yaml"] = dump_yaml(_strip_empty_fields(defn)).encode("utf-8")
+
+    for pl_name, defn in sorted((bundle.get("plugins") or {}).items()):
+        if not pl_name or not isinstance(defn, dict):
+            continue
+        script_path = str(defn.get("script_path") or "").strip()
+        pl_dir = ""
+        if script_path:
+            clean_sp = _clean_rel_path(script_path)
+            if clean_sp.startswith("plugins/"):
+                pl_dir = posixpath.dirname(clean_sp)
+        if not pl_dir or pl_dir == "plugins":
+            pl_dir = "plugins/" + _clean_rel_path(str(pl_name).replace(".", "/"))
+        files[f"{pl_dir}/plugin.yaml"] = dump_yaml(_strip_empty_fields(defn)).encode("utf-8")
+
+    for rel_path, content in sorted((bundle.get("policies") or {}).items()):
+        if not isinstance(content, str):
+            continue
+        clean = _clean_rel_path(str(rel_path))
+        if clean.startswith("/") or clean.startswith("..") or "/../" in clean:
+            raise CLIError(f"unsafe policy path in bundle: {rel_path!r}")
+        files[clean] = content.encode("utf-8")
+
+    for rel_path, content in sorted((bundle.get("schemas") or {}).items()):
+        if not isinstance(content, str):
+            continue
+        clean = _clean_rel_path(str(rel_path))
+        if clean.startswith("/") or clean.startswith("..") or "/../" in clean:
+            raise CLIError(f"unsafe schema path in bundle: {rel_path!r}")
+        files[clean] = content.encode("utf-8")
+
+    return files

@@ -34,9 +34,11 @@ Use this skill as the **orchestrator** when building, testing, packaging, or dep
    - `adt-plugin validate --dir <dir> --org <org_id>`
    - Backend `unittest` / ASGI smoke tests (when `backend/service.py` exists)
    - `trx validate --dir <dir>/trx` (when `trx/` exists)
-5. **Deploy & verify live:** Follow [references/cli-workflow.md](references/cli-workflow.md):
-   - Deploy `trx/` first (`trx deploy --dir <dir>/trx --server <url>/trx/server`) if present.
+5. **Deploy & verify live (CAS-guarded):** Follow [references/cli-workflow.md](references/cli-workflow.md) and [references/git-and-sync.md](references/git-and-sync.md):
+   - Use **client Git** for version control (commit/pull before pushing); if modifying an existing live plugin without a local checkout, run `adt-plugin pull` / `trx pull` first.
+   - Push `trx/` first (`trx push --dir <dir>/trx --server <url>/trx/server`) if present.
    - Push the bundle (`adt-plugin push --org <org_id> --dir <dir>`).
+   - On `HTTP 409 Conflict`, run `pull --merge` instead of blindly using `--force`; use `history` + `rollback` for instant recovery.
    - Verify with `adt-plugin list --org <org_id>` + smoke checks.
 6. **Return live clickable links:** Always finish using the template in [references/post-deploy-links.md](references/post-deploy-links.md) so the user can open the new app/screen or test the new tool in one click.
 

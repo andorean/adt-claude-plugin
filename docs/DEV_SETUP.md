@@ -68,9 +68,11 @@ trx login --server https://adt.andorean.com
 ### Slash Commands
 - `/adt-dev:install [<url>]` — Install or update `adt-plugin` and `trx`.
 - `/adt-dev:login [--server <url>]` — Authenticate `adt-plugin` and `trx`.
-- `/adt-dev:init <plugin_id> [--org <org_id>] [--with-backend] [--with-trx]` — Scaffold a new plugin package.
-- `/adt-dev:test [--dir <path>] [--org <org_id>]` — Run manifest validation, backend ASGI tests, and `trx validate`.
-- `/adt-dev:deploy [--dir <path>] [--org <org_id>]` — Validate, deploy `trx/` (if any), hot-push the bundle (~2s), smoke-test, and print direct links to the live app/screen.
+- `/adt-dev:init <plugin_id> [--org <org_id>] [--with-backend] [--with-trx]` — Scaffold a new plugin package + `.gitignore`.
+- `/adt-dev:pull <plugin_id> --org <org_id> [--dir <path>] [--merge]` — Pull an existing live plugin / TRX2 namespace safely into an editable directory.
+- `/adt-dev:test [--dir <path>] [--org <org_id>]` — Run manifest validation, conflict-marker checks, backend ASGI tests, and `trx validate`.
+- `/adt-dev:deploy [--dir <path>] [--org <org_id>]` — Validate, push `trx/` (if any), CAS-guarded hot-push the bundle (~2s), smoke-test, and print direct links to the live app/screen.
+- `/adt-dev:rollback <plugin_id> --org <org_id> [--hash <h>] [--trx-version <v>]` — View release history and roll back atomically.
 
 ### Modular Skills (Loaded On Demand)
 | Skill | Scope |

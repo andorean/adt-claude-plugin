@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import List, TextIO
 
 from .auth import cmd_login, cmd_logout, cmd_whoami, load_active_token
-from .bundle import parse_namespace_dir, validate_bundle
+from .bundle import parse_namespace_dir, unpack_bundle_to_files, validate_bundle
 from .connector_ws import cmd_connect, default_proxy_url
 from .errors import (
     CLIError,
@@ -29,6 +29,11 @@ from .errors import (
 )
 from .http_client import check_success, http_request
 from .secrets_cmd import cmd_secrets, register_secrets_subparser
+from .sync_state import apply_pull_to_dir, load_sync_state, load_target_version, save_sync_state, scan_namespace_files
+
+
+class _MergeConflictExit(Exception):
+    """Signals `trx pull --merge` wrote conflict markers (exit code 2)."""
 
 
 def cmd_validate(args: argparse.Namespace, stdout: TextIO) -> None:
@@ -54,6 +59,7 @@ def cmd_validate(args: argparse.Namespace, stdout: TextIO) -> None:
 def cmd_deploy(args: argparse.Namespace, stdout: TextIO) -> None:
     if not args.dir.strip():
         raise CLIError("--dir is required")
+    ns_dir = Path(args.dir)
     bundle = parse_namespace_dir(args.dir)
     config = bundle.setdefault("config", {})
     override_ns = (getattr(args, "namespace_id", "") or "").strip()
@@ -83,18 +89,91 @@ def cmd_deploy(args: argparse.Namespace, stdout: TextIO) -> None:
         joined = "\n  - ".join(errs)
         raise CLIError(f"invalid namespace bundle:\n  - {joined}")
 
+    server_clean = clean_base_url(args.server)
+    force = bool(getattr(args, "force", False))
+    dry_run = bool(getattr(args, "dry_run", False))
+    expected_arg = str(getattr(args, "expected_version", "") or "").strip()
+
+    expected_version = ""
+    if force:
+        expected_version = "*"
+    elif expected_arg:
+        expected_version = expected_arg
+    else:
+        tracked_ver = load_target_version(ns_dir, server_clean, ns_id)
+        if tracked_ver is not None:
+            expected_version = str(tracked_ver)
+
     token, active_file = load_active_token()
-    endpoint = f"{clean_base_url(args.server)}/v1/namespaces"
+
+    if dry_run:
+        get_ep = f"{server_clean}/v1/namespaces/{quote_path_segment(ns_id)}"
+        st, st_text, body = http_request("GET", get_ep, token=token)
+        remote_ver = 0
+        if st == 200:
+            try:
+                remote_ver = int(json.loads(body.decode("utf-8")).get("version") or 0)
+            except Exception:
+                remote_ver = 0
+        elif st != 404:
+            check_success(st, st_text, body, active_file)
+        conflict = False
+        if expected_version and expected_version != "*":
+            want = 0 if expected_version.lower() == "none" else int(expected_version)
+            conflict = remote_ver != want
+        print(
+            json.dumps(
+                {
+                    "dry_run": True,
+                    "namespace_id": ns_id,
+                    "expected_version": expected_version or None,
+                    "remote_version": remote_ver,
+                    "conflict": conflict,
+                },
+                indent=2,
+            ),
+            file=stdout,
+        )
+        if conflict:
+            raise CLIError(
+                f"version conflict: expected v{expected_version}, remote is v{remote_ver}"
+            )
+        return
+
+    endpoint = f"{server_clean}/v1/namespaces"
     payload = json.dumps(bundle).encode("utf-8")
+    req_headers = {"Content-Type": "application/json"}
+    if expected_version and expected_version != "*":
+        req_headers["If-Match"] = expected_version
     status, status_text, body = http_request(
         "POST",
         endpoint,
         body=payload,
-        headers={"Content-Type": "application/json"},
+        headers=req_headers,
         token=token,
     )
+    if status == 409:
+        detail = body.decode("utf-8", errors="replace").strip()
+        raise CLIError(
+            f"CONFLICT (HTTP 409): {detail}\n"
+            f"Run `trx pull --namespace {ns_id} --dir {args.dir} --merge` to merge, then push again (or pass --force)."
+        )
     ok = check_success(status, status_text, body, active_file)
-    print(ok.decode("utf-8", errors="replace").strip(), file=stdout)
+    ok_text = ok.decode("utf-8", errors="replace").strip()
+    try:
+        parsed_resp = json.loads(ok_text)
+        new_ver = int(parsed_resp.get("version") or 0)
+        if new_ver > 0:
+            save_sync_state(
+                ns_dir,
+                server=server_clean,
+                namespace_id=ns_id,
+                version=new_ver,
+                files=scan_namespace_files(ns_dir),
+            )
+    except Exception:
+        pass
+    print(ok_text, file=stdout)
 
 
 def cmd_list_namespaces(args: argparse.Namespace, stdout: TextIO) -> None:
@@ -237,6 +316,106 @@ def cmd_clone(args: argparse.Namespace, stdout: TextIO) -> None:
     print(f"Cloned bundle to {args.output}", file=stdout)
 
 
+def cmd_pull(args: argparse.Namespace, stdout: TextIO) -> None:
+    ns_id = (args.namespace or "").strip()
+    if not ns_id:
+        raise CLIError("--namespace is required")
+    target_dir = Path(args.dir) if (args.dir or "").strip() else Path.cwd() / ns_id
+    server_clean = clean_base_url(args.server)
+    endpoint = f"{server_clean}/v1/namespaces/{quote_path_segment(ns_id)}"
+    ver_arg = str(getattr(args, "version", "") or "").strip()
+    if ver_arg:
+        endpoint += "?" + urllib.parse.urlencode({"version": ver_arg})
+
+    token, active_file = load_active_token()
+    status, status_text, body = http_request("GET", endpoint, token=token)
+    ok = check_success(status, status_text, body, active_file)
+    try:
+        ns_obj = json.loads(ok.decode("utf-8"))
+    except json.JSONDecodeError as exc:
+        raise CLIError(f"failed to decode response: {exc}") from exc
+
+    remote_version = int(ns_obj.get("version") or 0)
+    raw_bundle = ns_obj.get("bundle_json")
+    if isinstance(raw_bundle, str):
+        try:
+            bundle_dict = json.loads(raw_bundle)
+        except json.JSONDecodeError as exc:
+            raise CLIError(f"failed to decode bundle_json: {exc}") from exc
+    elif isinstance(raw_bundle, dict):
+        bundle_dict = raw_bundle
+    elif isinstance(ns_obj, dict) and "config" in ns_obj:
+        bundle_dict = ns_obj
+    else:
+        raise CLIError("server response did not contain a valid bundle_json object")
+
+    remote_files = unpack_bundle_to_files(bundle_dict)
+    merged_paths, conflicts = apply_pull_to_dir(
+        target_dir,
+        remote_files,
+        server=server_clean,
+        namespace_id=ns_id,
+        version=remote_version,
+        merge=bool(getattr(args, "merge", False)),
+        force=bool(getattr(args, "force", False)),
+    )
+    print(
+        json.dumps(
+            {
+                "namespace_id": ns_id,
+                "version": remote_version,
+                "dir": str(target_dir),
+                "files": len(remote_files),
+                "merged": merged_paths,
+                "conflicts": conflicts,
+            },
+            indent=2,
+        ),
+        file=stdout,
+    )
+    if conflicts:
+        raise _MergeConflictExit(
+            "MERGE CONFLICTS detected in:\n"
+            + "\n".join(f"  - {c}" for c in conflicts)
+            + "\nResolve the <<<<<<< / ======= / >>>>>>> markers, run `trx validate`, then push."
+        )
+
+
+def cmd_history(args: argparse.Namespace, stdout: TextIO) -> None:
+    ns_id = (args.namespace or "").strip()
+    if not ns_id:
+        raise CLIError("--namespace is required")
+    token, active_file = load_active_token()
+    endpoint = f"{clean_base_url(args.server)}/v1/namespaces/{quote_path_segment(ns_id)}/versions"
+    status, status_text, body = http_request("GET", endpoint, token=token)
+    ok = check_success(status, status_text, body, active_file)
+    text = ok.decode("utf-8", errors="replace").strip()
+    try:
+        print(json.dumps(json.loads(text), indent=2), file=stdout)
+    except json.JSONDecodeError:
+        print(text, file=stdout)
+
+
+def cmd_rollback(args: argparse.Namespace, stdout: TextIO) -> None:
+    ns_id = (args.namespace or "").strip()
+    if not ns_id:
+        raise CLIError("--namespace is required")
+    if int(args.version or 0) <= 0:
+        raise CLIError("--version must be a positive integer")
+    token, active_file = load_active_token()
+    endpoint = f"{clean_base_url(args.server)}/v1/namespaces/{quote_path_segment(ns_id)}/rollback"
+    headers = {"Content-Type": "application/json"}
+    exp_ver = str(getattr(args, "expected_version", "") or "").strip()
+    if not getattr(args, "force", False) and exp_ver:
+        headers["If-Match"] = exp_ver
+    payload = json.dumps({"version": int(args.version)}).encode("utf-8")
+    status, status_text, body = http_request("POST", endpoint, body=payload, headers=headers, token=token)
+    if status == 409:
+        raise CLIError(f"CONFLICT (HTTP 409): {body.decode('utf-8', errors='replace').strip()}")
+    ok = check_success(status, status_text, body, active_file)
+    print(ok.decode("utf-8", errors="replace").strip(), file=stdout)
+
+
 def cmd_daemons(args: argparse.Namespace, stdout: TextIO) -> None:
     if not args.namespace.strip():
         raise CLIError("--namespace is required")
@@ -345,36 +524,84 @@ def build_parser() -> argparse.ArgumentParser:
     p_val = sub.add_parser("validate", help="validate a namespace directory offline")
     p_val.add_argument("--dir", default="", help="namespace directory path (required)")
 
-    p_dep = sub.add_parser("deploy", help="validate and deploy a namespace directory")
-    p_dep.add_argument("--dir", default="", help="namespace directory path (required)")
-    p_dep.add_argument(
+    for verb_name, verb_help in (
+        ("push", "validate and push a namespace directory (CAS-guarded)"),
+        ("deploy", "alias for `push` (validate and deploy a namespace directory)"),
+    ):
+        p_dep = sub.add_parser(verb_name, help=verb_help)
+        p_dep.add_argument("--dir", default="", help="namespace directory path (required)")
+        p_dep.add_argument(
+            "--server", default=default_server_url(), help="trx-server base URL (env: TRX_SERVER)"
+        )
+        p_dep.add_argument(
+            "--namespace-id",
+            default="",
+            help="override namespace_id from namespace.yaml (e.g. shared__<org_id>__<name>)",
+        )
+        p_dep.add_argument(
+            "--acl-read",
+            default="",
+            help="override acls.read_roles (comma-separated perm/..., svc/..., user/...)",
+        )
+        p_dep.add_argument(
+            "--acl-write",
+            default="",
+            help="override acls.write_roles (comma-separated perm/..., svc/..., user/...)",
+        )
+        p_dep.add_argument(
+            "--acl-admin",
+            default="",
+            help="override acls.admin_roles (comma-separated perm/..., svc/..., user/...)",
+        )
+        p_dep.add_argument(
+            "--expected-version",
+            default="",
+            help="expected remote namespace version for If-Match CAS check (0 or none = must not exist)",
+        )
+        p_dep.add_argument(
+            "--force",
+            action="store_true",
+            help="override 409 Conflict / server mismatch guard",
+        )
+        p_dep.add_argument(
+            "--dry-run",
+            action="store_true",
+            help="validate and check remote version without uploading",
+        )
+
+    p_pull = sub.add_parser("pull", help="download and unpack a deployed namespace into an editable directory")
+    p_pull.add_argument("--namespace", default="", help="namespace ID (required)")
+    p_pull.add_argument("--dir", default="", help="destination directory (default ./<namespace>)")
+    p_pull.add_argument("--version", default="", help="optional historical version number to pull")
+    p_pull.add_argument("--merge", action="store_true", help="run 3-way merge when local files have edits")
+    p_pull.add_argument("--force", action="store_true", help="overwrite dirty local directory")
+    p_pull.add_argument(
         "--server", default=default_server_url(), help="trx-server base URL (env: TRX_SERVER)"
-    )
-    p_dep.add_argument(
-        "--namespace-id",
-        default="",
-        help="override namespace_id from namespace.yaml (e.g. shared__<org_id>__<name>)",
-    )
-    p_dep.add_argument(
-        "--acl-read",
-        default="",
-        help="override acls.read_roles (comma-separated perm/..., svc/..., user/...)",
-    )
-    p_dep.add_argument(
-        "--acl-write",
-        default="",
-        help="override acls.write_roles (comma-separated perm/..., svc/..., user/...)",
-    )
-    p_dep.add_argument(
-        "--acl-admin",
-        default="",
-        help="override acls.admin_roles (comma-separated perm/..., svc/..., user/...)",
     )
 
-    p_ls = sub.add_parser("list-namespaces", help="list deployed namespaces")
-    p_ls.add_argument(
+    p_hist = sub.add_parser("history", help="list version history for a deployed namespace")
+    p_hist.add_argument("--namespace", default="", help="namespace ID (required)")
+    p_hist.add_argument(
         "--server", default=default_server_url(), help="trx-server base URL (env: TRX_SERVER)"
     )
+
+    p_rb = sub.add_parser("rollback", help="roll back a namespace to a previous version")
+    p_rb.add_argument("--namespace", default="", help="namespace ID (required)")
+    p_rb.add_argument("--version", type=int, default=0, help="target version number to restore (required)")
+    p_rb.add_argument("--expected-version", default="", help="expected current version (If-Match)")
+    p_rb.add_argument("--force", action="store_true", help="ignore If-Match conflict guard")
+    p_rb.add_argument(
+        "--server", default=default_server_url(), help="trx-server base URL (env: TRX_SERVER)"
+    )
+
+    for ls_name, ls_help in (
+        ("list", "list deployed namespaces"),
+        ("list-namespaces", "alias for `list` (list deployed namespaces)"),
+    ):
+        p_ls = sub.add_parser(ls_name, help=ls_help)
+        p_ls.add_argument(
+            "--server", default=default_server_url(), help="trx-server base URL (env: TRX_SERVER)"
+        )
 
     p_ev = sub.add_parser("send-event", help="send an input event to trx-worker")
     p_ev.add_argument("--namespace", default="", help="namespace ID (required)")
@@ -498,8 +725,9 @@ def run(
     parser = build_parser()
     if not argv:
         print(
-            "expected subcommand: login, whoami, logout, validate, deploy, list-namespaces, "
-            "send-event, get-instance, list-instances, get-history, query-index, delete, clone, connect, secrets, version",
+            "expected subcommand: login, whoami, logout, validate, push, deploy, pull, list, list-namespaces, "
+            "history, rollback, send-event, get-instance, list-instances, get-history, query-index, "
+            "delete, clone, connect, secrets, version",
             file=stderr,
         )
         return 1
@@ -520,10 +748,16 @@ def run(
             cmd_logout(args, stdout)
         elif cmd == "validate":
             cmd_validate(args, stdout)
-        elif cmd == "deploy":
+        elif cmd in ("push", "deploy"):
             cmd_deploy(args, stdout)
-        elif cmd == "list-namespaces":
+        elif cmd == "pull":
+            cmd_pull(args, stdout)
+        elif cmd in ("list", "list-namespaces"):
             cmd_list_namespaces(args, stdout)
+        elif cmd == "history":
+            cmd_history(args, stdout)
+        elif cmd == "rollback":
+            cmd_rollback(args, stdout)
         elif cmd == "send-event":
             cmd_send_event(args, stdout)
         elif cmd == "get-instance":
@@ -549,6 +783,9 @@ def run(
         else:
             raise CLIError(f"unknown subcommand {cmd}")
         return 0
+    except _MergeConflictExit as exc:
+        print(str(exc), file=stderr)
+        return 2
     except CLIError as exc:
         print(str(exc), file=stderr)
         return 1
