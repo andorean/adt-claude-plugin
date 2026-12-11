@@ -132,13 +132,22 @@ Before sharing this plugin with users, check that the server is ready:
 
 ## Building Custom Apps & Plugins (`adt-dev`)
 
-Most users only need `adt-cli` above. If you are building custom frontend apps/components, isolated FastAPI backend services, or TRX2 event workflows for your organization, install the separate opt-in developer plugin from the same marketplace:
+Most users only need `adt-cli` above. If you are building custom frontend apps/components, isolated FastAPI backend services, or TRX2 event workflows for your organization, install the separate opt-in developer plugin and `adt-plugin` CLI:
+
+```sh
+# Install or update the adt-plugin CLI (SHA-256 verified)
+curl -fsSL https://adt.andorean.com/api/cli/install.sh | ADT_API_URL=https://adt.andorean.com sh -s -- adt-plugin
+```
+
+And inside Claude:
 
 ```text
 /plugin install adt-dev@andorean-adt
+# To update later:
+/plugin update adt-dev@andorean-adt
 ```
 
-See [Developer Setup (`adt-dev`)](docs/DEV_SETUP.md) for `adt-plugin` / `trx` CLI installation, authoring skills, testing, and ~2-second hot deployment.
+See [Developer Setup (`adt-dev`)](docs/DEV_SETUP.md) for the full Quickstart (`adt-plugin` & `trx` CLI setup, Git + `pull`/`push`/`rollback` workflow, authoring skills, testing, and ~2-second hot deployment).
 
 ## MCP Support
 

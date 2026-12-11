@@ -34,16 +34,28 @@ claude plugin install adt-dev@andorean-adt
 }
 ```
 
-## 2. Install Developer CLIs (`adt-plugin` & `trx`)
+## 2. Install or Update Developer CLIs (`adt-plugin` & `trx`)
 
-Run `/adt-dev:install` inside Claude, or install directly from your ADT-Control server:
+Run `/adt-dev:install` inside Claude, or install/update directly from your ADT-Control server:
 
 ```sh
-# Install adt-plugin (SHA-256 verified)
+# Install or update adt-plugin (SHA-256 verified)
 curl -fsSL https://adt.andorean.com/api/cli/install.sh | ADT_API_URL=https://adt.andorean.com sh -s -- adt-plugin
 
 # Check version
 adt-plugin version
+```
+
+To update the Claude developer plugin (including the bundled `trx` CLI and skills):
+
+```text
+/plugin update adt-dev@andorean-adt
+```
+
+Or from your shell:
+
+```sh
+claude plugin update adt-dev@andorean-adt
 ```
 
 For `trx`, `/adt-dev:install` uses your server's `/api/cli/dist/trx` if available and otherwise links the pure-Python stdlib `trx` wrapper bundled inside `plugins/adt-dev/bin/trx` into `~/.local/bin/trx` (requires only Python 3.9+, zero `pip install` or Go toolchain).
@@ -87,7 +99,32 @@ trx login --server https://adt.andorean.com
 > - **Add Backend (`backend/service.py` + `tools.json`):** Use when you need more complex data aggregation/computation or want to expose custom tools to Chat, `adt` CLI, and vShell.
 > - **Add TRX2 (`trx/`):** Often unnecessary — use specifically when you need workflows, stateful logic/persistent entities, timers, or secret-backed connectors.
 
-## 5. Try Your First Prompt
+## 5. Quickstart: Safe Day-to-Day Workflow (Git + `pull` / `push` / `rollback`)
+
+Use **Git** for version control (branches, PRs, commit history, `.gitignore` includes `.adt-sync/`). Both `adt-plugin` and `trx` share the same unified verbs and protect against silent overwrites with `If-Match` (`HTTP 409 Conflict`):
+
+```sh
+# Pull an existing live plugin (or TRX namespace) into a clean editable directory
+adt-plugin pull --org <org_id> --plugin <plugin_id> --dir ./<plugin_id>
+trx pull --namespace custom__org__<org_id>__<plugin_id> --dir ./<plugin_id>/trx --server https://adt.andorean.com/trx/server
+
+# Validate locally and push live (~2s hot-reload; CAS-guarded against overwrites)
+adt-plugin validate --dir ./<plugin_id> --org <org_id>
+trx push --dir ./<plugin_id>/trx --server https://adt.andorean.com/trx/server
+adt-plugin push --org <org_id> --dir ./<plugin_id>
+
+# If someone else pushed first (HTTP 409 Conflict), 3-way merge before re-pushing
+adt-plugin pull --org <org_id> --plugin <plugin_id> --dir ./<plugin_id> --merge
+trx pull --namespace custom__org__<org_id>__<plugin_id> --dir ./<plugin_id>/trx --server https://adt.andorean.com/trx/server --merge
+
+# Inspect release history and roll back atomically if needed
+adt-plugin history --org <org_id> --plugin <plugin_id>
+adt-plugin rollback --org <org_id> --plugin <plugin_id> --hash <previous_hash>
+trx history --namespace custom__org__<org_id>__<plugin_id> --server https://adt.andorean.com/trx/server
+trx rollback --namespace custom__org__<org_id>__<plugin_id> --version <previous_version> --server https://adt.andorean.com/trx/server
+```
+
+## 6. Try Your First Prompt
 
 In a new Claude session:
 
