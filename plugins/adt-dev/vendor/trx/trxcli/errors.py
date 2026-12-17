@@ -17,11 +17,11 @@ DEFAULT_LOGIN_SCOPES = "openid email profile"
 DEFAULT_PERMISSION_CLIENTS = "adt-control,trx"
 VALID_TARGET_CONNECTOR_TYPES = frozenset({"SENDER", "ADDRESS", "KUBERNETES", "AGENT"})
 
-_ACL_PREFIXES = ("perm/", "svc/", "user/")
+_ACL_PREFIXES = ("perm/", "svc/", "user/", "public/", "public_perm/")
 
 
 def parse_acl_entries(raw: str) -> list[str]:
-    """Parse comma-separated ACL entries, preserving perm/, svc/, user/ prefixes."""
+    """Parse comma-separated ACL entries, preserving perm/, svc/, user/, public/, public_perm/ prefixes."""
     out: list[str] = []
     for part in (raw or "").split(","):
         entry = part.strip()

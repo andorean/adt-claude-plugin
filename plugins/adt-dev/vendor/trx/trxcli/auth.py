@@ -38,26 +38,105 @@ _DEFAULT_REFRESH_LEEWAY_SEC = 30.0
 _DEFAULT_TOKEN_TTL_SEC = 300.0
 _SERVICE_ACCOUNT_USERNAME_PREFIX = "service-account-"
 
+_OIDC_DISCOVERY_LOCK = threading.Lock()
+_OIDC_DISCOVERY_CACHE: Dict[str, Dict[str, str]] = {}
+
+
+def clear_oidc_discovery_cache() -> None:
+    """Clear cached OIDC discovery metadata (primarily for tests)."""
+    with _OIDC_DISCOVERY_LOCK:
+        _OIDC_DISCOVERY_CACHE.clear()
+
+
+def fallback_oidc_endpoints(issuer_url: str) -> Dict[str, str]:
+    """Convention-based OIDC endpoints when /.well-known/openid-configuration is unavailable."""
+    issuer = clean_base_url(issuer_url)
+    if not issuer:
+        return {}
+    if "/realms/" in issuer:
+        return {
+            "issuer": issuer,
+            "authorization_endpoint": f"{issuer}/protocol/openid-connect/auth",
+            "token_endpoint": f"{issuer}/protocol/openid-connect/token",
+            "device_authorization_endpoint": f"{issuer}/protocol/openid-connect/auth/device",
+            "end_session_endpoint": f"{issuer}/protocol/openid-connect/logout",
+            "jwks_uri": f"{issuer}/protocol/openid-connect/certs",
+        }
+    return {
+        "issuer": issuer,
+        "authorization_endpoint": f"{issuer}/oauth2/authorize",
+        "token_endpoint": f"{issuer}/oauth2/token",
+        "device_authorization_endpoint": f"{issuer}/oauth2/device_authorization",
+        "end_session_endpoint": f"{issuer}/oauth2/logout",
+        "jwks_uri": f"{issuer}/.well-known/jwks.json",
+    }
+
+
+def discover_oidc_endpoints(issuer_url: str, timeout: float = 10.0) -> Dict[str, str]:
+    """Discover OIDC endpoints via /.well-known/openid-configuration with safe fallback."""
+    issuer = clean_base_url(issuer_url)
+    if not issuer:
+        return {}
+    with _OIDC_DISCOVERY_LOCK:
+        cached = _OIDC_DISCOVERY_CACHE.get(issuer)
+        if cached is not None:
+            return dict(cached)
+
+    endpoints = fallback_oidc_endpoints(issuer)
+    discovered_ok = False
+    try:
+        status, _, body = http_request(
+            "GET",
+            f"{issuer}/.well-known/openid-configuration",
+            headers={"Accept": "application/json"},
+            timeout=timeout,
+        )
+        if 200 <= status <= 299:
+            data = json.loads(body.decode("utf-8", errors="replace"))
+            if isinstance(data, dict):
+                for key in (
+                    "issuer",
+                    "authorization_endpoint",
+                    "token_endpoint",
+                    "device_authorization_endpoint",
+                    "end_session_endpoint",
+                    "jwks_uri",
+                ):
+                    val = str(data.get(key) or "").strip()
+                    if val:
+                        endpoints[key] = val.rstrip("/") if key == "issuer" else val
+                discovered_ok = True
+    except (CLIError, json.JSONDecodeError, ValueError):
+        pass
+
+    if discovered_ok:
+        with _OIDC_DISCOVERY_LOCK:
+            _OIDC_DISCOVERY_CACHE[issuer] = dict(endpoints)
+    return endpoints
+
 
 class ClientCredentialsTokenProvider:
     """Thread-safe in-memory OAuth2 client_credentials token cache with auto-refresh."""
 
     def __init__(
         self,
-        token_url: str,
-        client_id: str,
-        client_secret: str,
+        token_url: str = "",
+        client_id: str = "",
+        client_secret: str = "",
         scopes: str = "",
         refresh_leeway: float = _DEFAULT_REFRESH_LEEWAY_SEC,
         now_fn=None,
+        issuer_url: str = "",
     ) -> None:
         self.token_url = token_url.strip()
+        self.issuer_url = clean_base_url(issuer_url)
         self.client_id = client_id.strip()
         self.client_secret = client_secret.strip()
         self.scopes = scopes.strip()
         self.refresh_leeway = refresh_leeway if refresh_leeway > 0 else _DEFAULT_REFRESH_LEEWAY_SEC
         self._now = now_fn or time.time
         self._lock = threading.Lock()
+        self._resolved_token_url: str = ""
         self._token: str = ""
         self._expires_at: float = 0.0
 
@@ -75,6 +154,15 @@ class ClientCredentialsTokenProvider:
             if not self.client_id or not self.client_secret:
                 raise CLIError("client_credentials requires TRX_CLIENT_ID and TRX_CLIENT_SECRET")
 
+            target_token_url = self.token_url
+            if not target_token_url:
+                if not self._resolved_token_url:
+                    issuer = self.issuer_url or DEFAULT_ISSUER_URL
+                    self._resolved_token_url = discover_oidc_endpoints(issuer).get(
+                        "token_endpoint", ""
+                    )
+                target_token_url = self._resolved_token_url
+
             form: Dict[str, str] = {
                 "grant_type": "client_credentials",
                 "client_id": self.client_id,
@@ -83,9 +171,11 @@ class ClientCredentialsTokenProvider:
             if self.scopes:
                 form["scope"] = self.scopes
 
-            res, _, err = post_token_form(self.token_url, form)
+            res, _, err = post_token_form(target_token_url, form)
             if err:
-                raise CLIError(f"client_credentials token request failed ({self.token_url}): {err}")
+                raise CLIError(
+                    f"client_credentials token request failed ({target_token_url}): {err}"
+                )
             tok = str(res.get("access_token") or "").strip()
             if not tok:
                 raise CLIError("token endpoint returned an empty access_token")
@@ -104,7 +194,7 @@ class ClientCredentialsTokenProvider:
 
 
 _CC_CACHE_LOCK = threading.Lock()
-_CC_PROVIDERS: Dict[Tuple[str, str, str, str], ClientCredentialsTokenProvider] = {}
+_CC_PROVIDERS: Dict[Tuple[str, str, str, str, str], ClientCredentialsTokenProvider] = {}
 
 
 def clear_client_credentials_cache() -> None:
@@ -119,16 +209,19 @@ def _client_credentials_from_env() -> Optional[ClientCredentialsTokenProvider]:
     if not client_id or not client_secret:
         return None
     token_url = os.environ.get("TRX_TOKEN_URL", "").strip()
+    issuer = ""
     if not token_url:
-        issuer = clean_base_url(env_first("TRX_AUTH_ISSUER_URL", "AUTH_ISSUER_URL", DEFAULT_ISSUER_URL))
-        token_url = f"{issuer}/protocol/openid-connect/token"
+        issuer = clean_base_url(
+            env_first("TRX_AUTH_ISSUER_URL", "AUTH_ISSUER_URL", DEFAULT_ISSUER_URL)
+        )
     scopes = os.environ.get("TRX_CLIENT_SCOPES", "").strip()
-    key = (token_url, client_id, client_secret, scopes)
+    key = (token_url, issuer, client_id, client_secret, scopes)
     with _CC_CACHE_LOCK:
         provider = _CC_PROVIDERS.get(key)
         if provider is None:
             provider = ClientCredentialsTokenProvider(
                 token_url=token_url,
+                issuer_url=issuer,
                 client_id=client_id,
                 client_secret=client_secret,
                 scopes=scopes,
@@ -319,6 +412,33 @@ def _extract_permissions(claims: Dict[str, Any]) -> List[str]:
         for item in groups:
             if isinstance(item, str):
                 add_val(item.strip().lstrip("/"))
+
+    orgs = claims.get("orgs")
+    if isinstance(orgs, dict):
+        for raw_slug, raw_org in orgs.items():
+            slug = str(raw_slug or "").strip()
+            if not slug or not isinstance(raw_org, dict):
+                continue
+            add_val(f"org:{slug}")
+            if raw_org.get("is_admin") is True:
+                add_val(f"org:{slug}/admin/a:write")
+            raw_groups = raw_org.get("groups")
+            if isinstance(raw_groups, list):
+                for item in raw_groups:
+                    if isinstance(item, str) and item.strip():
+                        add_val(f"org:{slug}/{item.strip()}")
+            raw_perms = raw_org.get("permissions")
+            if isinstance(raw_perms, list):
+                for item in raw_perms:
+                    if not isinstance(item, str) or not item.strip():
+                        continue
+                    p = item.strip()
+                    if ":" in p:
+                        res, act = p.split(":", 1)
+                        if res and act:
+                            add_val(f"org:{slug}/{res}/a:{act}")
+                            continue
+                    add_val(p)
     return out
 
 
@@ -352,8 +472,12 @@ def login_browser_pkce(
     timeout_sec: float,
     stderr: TextIO,
     token_proxy_url: str = "",
+    authorization_endpoint: str = "",
 ) -> str:
     """Interactive Authorization Code + PKCE (S256) flow with a localhost callback server."""
+    endpoints = discover_oidc_endpoints(issuer_url)
+    auth_endpoint = authorization_endpoint.strip() or endpoints["authorization_endpoint"]
+    token_endpoint = endpoints["token_endpoint"]
     verifier, challenge = _generate_pkce()
     state = base64.urlsafe_b64encode(secrets.token_bytes(24)).rstrip(b"=").decode("ascii")
 
@@ -421,7 +545,7 @@ def login_browser_pkce(
                 "code_challenge_method": "S256",
             }
         )
-        auth_url = f"{issuer_url}/protocol/openid-connect/auth?{auth_params}"
+        auth_url = f"{auth_endpoint}?{auth_params}"
         print(f"Open this URL in your browser to log in:\n  {auth_url}", file=stderr)
         if not no_browser:
             _open_browser(auth_url)
@@ -447,7 +571,7 @@ def login_browser_pkce(
     if token_proxy_url:
         tok, _, err = post_token_json(token_proxy_url, form)
     else:
-        tok, _, err = post_token_form(f"{issuer_url}/protocol/openid-connect/token", form)
+        tok, _, err = post_token_form(token_endpoint, form)
     if err:
         raise CLIError(err)
     return str(tok["access_token"])
@@ -462,6 +586,7 @@ def login_device_code(
     stderr: TextIO,
 ) -> str:
     """Headless OAuth 2.0 Device Authorization Grant flow."""
+    endpoints = discover_oidc_endpoints(issuer_url)
     form: Dict[str, str] = {"client_id": client_id}
     if client_secret:
         form["client_secret"] = client_secret
@@ -470,7 +595,7 @@ def login_device_code(
 
     status, status_text, body = http_request(
         "POST",
-        f"{issuer_url}/protocol/openid-connect/auth/device",
+        endpoints["device_authorization_endpoint"],
         body=urllib.parse.urlencode(form).encode("utf-8"),
         headers={"Content-Type": "application/x-www-form-urlencoded"},
     )
@@ -514,7 +639,7 @@ def login_device_code(
     }
     if client_secret:
         poll_form["client_secret"] = client_secret
-    token_url = f"{issuer_url}/protocol/openid-connect/token"
+    token_url = endpoints["token_endpoint"]
 
     while True:
         remaining = deadline - time.monotonic()
@@ -566,11 +691,13 @@ def discover_auth_config(server_url: str) -> Dict[str, str]:
                 if proxy_path.startswith(("http://", "https://"))
                 else origin + "/" + proxy_path.lstrip("/")
             )
+        auth_endpoint = str(data.get("authorization_endpoint") or "").strip()
         if issuer or client_id or token_proxy:
             return {
                 "issuer_url": issuer,
                 "client_id": client_id,
                 "token_proxy": token_proxy,
+                "authorization_endpoint": auth_endpoint,
             }
     raise CLIError(
         f"could not discover OIDC config from {origin} "
@@ -584,6 +711,7 @@ def cmd_login(args: argparse.Namespace, stdin: TextIO, stdout: TextIO, stderr: T
     token_proxy_url = clean_base_url(getattr(args, "token_proxy", "") or "")
     server_url = (getattr(args, "server", "") or "").strip()
 
+    authorization_endpoint = ""
     if server_url:
         discovered = discover_auth_config(server_url)
         if discovered.get("issuer_url") and issuer_url == DEFAULT_ISSUER_URL:
@@ -592,6 +720,8 @@ def cmd_login(args: argparse.Namespace, stdin: TextIO, stdout: TextIO, stderr: T
             client_id = discovered["client_id"]
         if discovered.get("token_proxy") and not token_proxy_url:
             token_proxy_url = discovered["token_proxy"]
+        if discovered.get("authorization_endpoint"):
+            authorization_endpoint = discovered["authorization_endpoint"]
 
     if not issuer_url:
         raise CLIError("--issuer cannot be empty")
@@ -620,6 +750,7 @@ def cmd_login(args: argparse.Namespace, stdin: TextIO, stdout: TextIO, stderr: T
             args.timeout,
             stderr,
             token_proxy_url=token_proxy_url,
+            authorization_endpoint=authorization_endpoint,
         )
     elif flow == "device":
         token = login_device_code(
@@ -630,6 +761,7 @@ def cmd_login(args: argparse.Namespace, stdin: TextIO, stdout: TextIO, stderr: T
             raise CLIError(
                 "--client-secret (or TRX_CLIENT_SECRET) is required for client-credentials flow"
             )
+        endpoints = discover_oidc_endpoints(issuer_url)
         form = {
             "grant_type": "client_credentials",
             "client_id": client_id,
@@ -637,7 +769,7 @@ def cmd_login(args: argparse.Namespace, stdin: TextIO, stdout: TextIO, stderr: T
         }
         if args.scopes.strip():
             form["scope"] = args.scopes.strip()
-        res, _, err = post_token_form(f"{issuer_url}/protocol/openid-connect/token", form)
+        res, _, err = post_token_form(endpoints["token_endpoint"], form)
         if err:
             raise CLIError(err)
         token = str(res["access_token"])
@@ -649,6 +781,7 @@ def cmd_login(args: argparse.Namespace, stdin: TextIO, stdout: TextIO, stderr: T
             pw = stdin.read().rstrip("\r\n")
         if not pw:
             raise CLIError("password required via --password-stdin or TRX_PASSWORD")
+        endpoints = discover_oidc_endpoints(issuer_url)
         form = {
             "grant_type": "password",
             "client_id": client_id,
@@ -659,7 +792,7 @@ def cmd_login(args: argparse.Namespace, stdin: TextIO, stdout: TextIO, stderr: T
             form["client_secret"] = client_secret
         if args.scopes.strip():
             form["scope"] = args.scopes.strip()
-        res, _, err = post_token_form(f"{issuer_url}/protocol/openid-connect/token", form)
+        res, _, err = post_token_form(endpoints["token_endpoint"], form)
         if err:
             raise CLIError(err)
         token = str(res["access_token"])
