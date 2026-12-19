@@ -354,6 +354,29 @@ def validate_bundle(bundle: Dict[str, Any]) -> List[str]:
                 errs.append(
                     f"plugin {name} method {mdef.get('name', '')!r} sets dispatch: broadcast, but plugin has no bootstrap config"
                 )
+        seen_v2_secrets: set[str] = set()
+        for raw_sec in pdef.get("secrets") or []:
+            if isinstance(raw_sec, str):
+                slot_ref = raw_sec.strip()
+            elif isinstance(raw_sec, dict):
+                slot_ref = str(raw_sec.get("slot") or "").strip()
+                env_prefix = str(raw_sec.get("env_prefix") or "").strip()
+                if env_prefix and validate_slot_name(env_prefix.lower().replace("_", "-")):
+                    errs.append(f"plugin {name} secrets entry {slot_ref!r} has invalid env_prefix {env_prefix!r}")
+            else:
+                errs.append(f"plugin {name} has invalid secrets entry")
+                continue
+            slot_err = validate_slot_name(slot_ref)
+            if slot_err:
+                errs.append(f"plugin {name} secrets slot {slot_ref!r}: {slot_err}")
+                continue
+            if slot_ref == "user":
+                errs.append(f"plugin {name} secrets slot 'user' is reserved")
+                continue
+            if slot_ref in seen_v2_secrets:
+                errs.append(f"plugin {name} declares duplicate secrets slot {slot_ref!r}")
+                continue
+            seen_v2_secrets.add(slot_ref)
         seen_slots: set[str] = set()
         for slot_def in pdef.get("secret_slots") or []:
             if not isinstance(slot_def, dict):
@@ -378,13 +401,18 @@ def validate_bundle(bundle: Dict[str, Any]) -> List[str]:
                     f"plugin {name} secret_slot {slot_name!r} multi_group must be a boolean"
                 )
             slot_prefix = slot_name.replace("-", "_")
+            seen_slot_filenames: set[str] = set()
             for key_def in slot_def.get("keys") or []:
                 if isinstance(key_def, str):
                     key_name = key_def.strip()
                     source_key = ""
+                    delivery = ""
+                    filename = ""
                 elif isinstance(key_def, dict):
                     key_name = str(key_def.get("name") or "").strip()
                     source_key = str(key_def.get("source_key") or "").strip()
+                    delivery = str(key_def.get("delivery") or "").strip().lower()
+                    filename = str(key_def.get("filename") or "").strip()
                 else:
                     errs.append(f"plugin {name} secret_slot {slot_name!r} has invalid key entry")
                     continue
@@ -405,6 +433,40 @@ def validate_bundle(bundle: Dict[str, Any]) -> List[str]:
                         errs.append(
                             f"plugin {name} secret_slot {slot_name!r} key {key_name!r} invalid source_key {source_key!r}: {sk_err}"
                         )
+                if delivery not in ("", "env", "file_memory", "file_disk"):
+                    errs.append(
+                        f"plugin {name} secret_slot {slot_name!r} key {key_name!r}: invalid delivery {delivery!r} (allowed: env, file_memory, file_disk)"
+                    )
+                is_file_delivery = delivery in ("file_memory", "file_disk")
+                if filename:
+                    if not is_file_delivery:
+                        errs.append(
+                            f"plugin {name} secret_slot {slot_name!r} key {key_name!r} sets filename {filename!r}, which requires delivery: file_memory or file_disk"
+                        )
+                    elif (
+                        len(filename) > 128
+                        or ".." in filename
+                        or not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$", filename)
+                    ):
+                        errs.append(
+                            f"plugin {name} secret_slot {slot_name!r} key {key_name!r} invalid filename {filename!r}"
+                        )
+                if is_file_delivery:
+                    eff_fn = filename or key_name
+                    if (
+                        len(eff_fn) > 128
+                        or ".." in eff_fn
+                        or not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$", eff_fn)
+                    ):
+                        errs.append(
+                            f"plugin {name} secret_slot {slot_name!r} key {key_name!r} invalid effective filename {eff_fn!r}"
+                        )
+                    elif eff_fn in seen_slot_filenames:
+                        errs.append(
+                            f"plugin {name} secret_slot {slot_name!r} declares duplicate file delivery filename {eff_fn!r}"
+                        )
+                    else:
+                        seen_slot_filenames.add(eff_fn)
 
     # Validate plugin `uses:` dependency cycles and ConnectNode policy grants
     deps_by_plugin: Dict[str, List[str]] = {}
