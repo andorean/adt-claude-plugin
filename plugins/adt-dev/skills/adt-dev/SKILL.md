@@ -45,5 +45,5 @@ Use this skill as the **orchestrator** when building, testing, packaging, or dep
 ## 3. Security & Safety Rules
 
 - **Never read, print, or copy** `~/.config/adt-plugin/token`, `~/.config/trx/token`, or `~/.config/adt/token`.
-- **Never hardcode secrets** in `adt-plugin.json`, `frontend/`, `backend/service.py`, or `trx/` — use TRX Secrets V3 (`secrets: { <slot>: <group> }` in `plugin.yaml`, injected as `<slot>__<VAR>`).
+- **Never hardcode secrets** in `adt-plugin.json`, `frontend/`, `backend/service.py`, or `trx/` — use TRX Secrets V3 (`secrets: { <slot>: <group> }` in `plugin.yaml`, backed by the signed slot catalog at `argo/configs/trx-secret-slots/`, injected as `<slot>__<VAR>`).
 - **Respect org isolation:** every `plugin_id` is scoped to one `org_id`; TRX namespaces must match `custom__org__<org_id>__<plugin_id>`; custom permissions must be prefixed `plugin_<plugin_id>`.
