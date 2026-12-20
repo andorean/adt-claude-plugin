@@ -36,8 +36,8 @@ If `trx` is not on PATH, invoke `"${CLAUDE_PLUGIN_ROOT}/bin/trx"` directly (or r
 | `trx rollback --namespace <ns> --version <v> --server https://<host>/trx/server` | Restore a previous version atomically |
 | `trx send-event --namespace <ns> --event-type <type> --payload '<json>' --worker https://<host>/trx/worker` | Send a live test event |
 | `trx get-instance --namespace <ns> --type <StateNode> --id <instance_id> --worker https://<host>/trx/worker` | Inspect live state after sending an event |
-| `trx secrets group list --server https://<host>/trx/server` | List TRX v2 SecretGroups (when using `ConnectNode` plugins with `secret_slots`) |
-| `trx secrets plugin-env --namespace <ns> --server https://<host>/trx/server` | Verify all `secret_slots` bindings (`declared_count == configured_count`, `missing_required == []`) |
+| `trx secrets slots --server https://<host>/trx/server` | List active signed V3 secret slots from the slot catalog |
+| `trx secrets list --path org/<org_id>/<slot> --server https://<host>/trx/server` | List scoped V3 secret groups under a slot (when using `ConnectNode` plugins with `secrets:`) |
 
 ## 3. Recommended Deploy Order
 

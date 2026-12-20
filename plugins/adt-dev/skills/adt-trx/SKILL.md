@@ -1,13 +1,13 @@
 ---
 name: adt-trx
-description: Author, validate, test, and deploy TRX2 event-driven workflows (`namespace.yaml`, `StateNode` entities/components/indexes, `EventType`s, `InputNode`s, `ConnectNode`s + Python plugins + `secret_slots`, `flows/manifest.yaml`, and V8 JS policies) for custom ADT-Control plugins. Invoke whenever building persistent state, event workflows, timers, or secret-backed connectors on TRX2.
+description: Author, validate, test, and deploy TRX2 event-driven workflows (`namespace.yaml`, `StateNode` entities/components/indexes, `EventType`s, `InputNode`s, `ConnectNode`s + Python plugins + V3 `secrets:` bindings, `flows/manifest.yaml`, and V8 JS policies) for custom ADT-Control plugins. Invoke whenever building persistent state, event workflows, timers, or secret-backed connectors on TRX2.
 ---
 
 # TRX2 Workflow & Persistence Development (`adt-trx`)
 
 TRX2 is ADT-Control's event-sourced state engine.
 
-> **When to use TRX2:** In many cases a custom plugin does **not** need a TRX setup — use frontend-only (`adt-frontend`) for reading/displaying existing APIs, or `backend/service.py` (`adt-backend`) for stateless data aggregation and tools. Use TRX2 (`trx/` directory + `backend.mode: "trx_namespace"` in `adt-plugin.json`) specifically when you need **workflows**, **stateful business logic / persistent entities**, audit history, secondary indexes, scheduled timers, or `secret_slots`-backed external connectors.
+> **When to use TRX2:** In many cases a custom plugin does **not** need a TRX setup — use frontend-only (`adt-frontend`) for reading/displaying existing APIs, or `backend/service.py` (`adt-backend`) for stateless data aggregation and tools. Use TRX2 (`trx/` directory + `backend.mode: "trx_namespace"` in `adt-plugin.json`) specifically when you need **workflows**, **stateful business logic / persistent entities**, audit history, secondary indexes, scheduled timers, or secret-slot-backed external connectors.
 
 ## 1. Core Building Blocks (At a Glance)
 
@@ -17,7 +17,7 @@ TRX2 is ADT-Control's event-sourced state engine.
 | **StateNode (Entity)** | `trx/state/<entity>/{state.yaml, types.ts}` | Persistent entity keyed by `instance_id`, split into independent `components[]` + optional secondary `indexes[]` |
 | **EventType** | `trx/events/<domain>/<action>/{event.yaml, types.ts}` | Typed immutable business event (`<domain>.<action>`) |
 | **InputNode** | `trx/input/<name>/input.yaml` | Entry point (HTTP API or periodic `interval_sec` timer) with `allowed_sources` |
-| **ConnectNode** | `trx/connect/<name>/connect.yaml` | Side-effect node invoking Python plugins on `agent-pod-trx` with `secret_slots` |
+| **ConnectNode** | `trx/connect/<name>/connect.yaml` | Side-effect node invoking Python plugins on `agent-pod-trx` with V3 `secrets:` bindings |
 | **Flow Graph** | `trx/flows/manifest.yaml` | Explicit wiring: `input_event_type` → `read_components` / `write_components` → `policies/*.js` → `output_event_types` |
 | **Policy** | `trx/policies/*.js` | Deterministic V8 JS `onEvent(event, trx)` (state transitions & event emission) |
 
@@ -26,7 +26,7 @@ TRX2 is ADT-Control's event-sourced state engine.
 - **Namespace naming, `StateNode` entities, components & indexes:** [references/namespace-and-entities.md](references/namespace-and-entities.md)
 - **`EventType`s & `InputNode`s (API & timers):** [references/events-and-inputs.md](references/events-and-inputs.md)
 - **`flows/manifest.yaml` & V8 JS policies (`onEvent`):** [references/flows-and-policies.md](references/flows-and-policies.md)
-- **`ConnectNode`s, Python plugins & v2 `secret_slots`:** [references/connect-and-secrets.md](references/connect-and-secrets.md)
+- **`ConnectNode`s, Python plugins & Secrets V3 (`secrets:`):** [references/connect-and-secrets.md](references/connect-and-secrets.md)
 - **Validating, deploying, testing & calling via `adt-control` TRX proxy:** [references/trx-deploy-and-test.md](references/trx-deploy-and-test.md)
 
 ## 3. Working Example (Copy & Adapt)

@@ -92,7 +92,7 @@ trx login --server https://adt.andorean.com
 | `adt-dev` | Package structure, `adt-plugin.json`, CLI workflow, testing, deploy, and live links |
 | `adt-frontend` | `@adt/sdk` components, UI primitives, `en`/`mn` i18n, new apps/screens & extending existing apps/screens |
 | `adt-backend` | Isolated FastAPI `APIRouter` services on `custom-service-pod`, route ACLs, and `tools.json` for Chat/`adt` CLI/vShell |
-| `adt-trx` | TRX2 `StateNode`s, `EventType`s, `InputNode`s, `ConnectNode`s, V8 JS policies, `secret_slots`, and TRX proxy bridge |
+| `adt-trx` | TRX2 `StateNode`s, `EventType`s, `InputNode`s, `ConnectNode`s, V8 JS policies, V3 secret slots, and TRX proxy bridge |
 
 > **Layer selection rule of thumb:**
 > - **Frontend-only (`frontend/`):** Enough for most cases — fetch from existing APIs and display custom screens, dashboards, or widgets.

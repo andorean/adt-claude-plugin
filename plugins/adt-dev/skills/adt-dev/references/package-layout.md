@@ -23,7 +23,7 @@ Every ADT custom plugin is packaged as a single self-contained directory named `
 │   ├── events/<event>/{event.yaml,types.ts}
 │   ├── input/<input>/input.yaml
 │   ├── connect/<conn>/connect.yaml  # Optional
-│   ├── plugins/...                  # Optional Python plugins with secret_slots
+│   ├── plugins/...                  # Optional Python plugins with V3 catalog secrets: bindings
 │   ├── flows/manifest.yaml
 │   ├── policies/*.js                # V8 JS onEvent(event, trx) handlers
 │   └── tests/*.test.js              # Optional in-memory TRX flow tests

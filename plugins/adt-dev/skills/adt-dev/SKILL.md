@@ -12,13 +12,13 @@ Use this skill as the **orchestrator** when building, testing, packaging, or dep
 **Guideline — do not over-engineer:**
 - **Frontend-only is enough for most cases (`backend.mode: "none"`):** If the goal is to fetch information from existing ADT-Control APIs (`sdk.http`) and render a screen, dashboard, chart, or widget, build **only `frontend/`**. Do not add a backend service or TRX setup when existing APIs already provide the data.
 - **Add a Backend Service (`backend.mode: "custom_service"`) when needed:** Add `backend/service.py` (+ `tools.json`) when you need more complex server-side data aggregation/computation, external HTTPS calls, or want to expose custom tools to Chat, `adt` CLI, and vShell.
-- **Add TRX2 (`backend.mode: "trx_namespace"`) only for workflows or stateful logic:** In many cases there is **no need for a TRX setup**. Only add `trx/` when you genuinely need event-driven **workflows**, **stateful logic / persistent entities** (state machines, audit history, secondary indexes), scheduled timers, or `secret_slots`-backed connectors.
+- **Add TRX2 (`backend.mode: "trx_namespace"`) only for workflows or stateful logic:** In many cases there is **no need for a TRX setup**. Only add `trx/` when you genuinely need event-driven **workflows**, **stateful logic / persistent entities** (state machines, audit history, secondary indexes), scheduled timers, or secret-slot-backed connectors.
 
 | What the user needs | Layers to build | `backend.mode` | Skills to load |
 |---|---|---|---|
 | **Most cases:** Fetch data from existing APIs and display UI (new app, screen, widget, chart) | `frontend/` (+ optional frontend `tools.json`) | `"none"` | `adt-frontend` |
 | Complex data aggregation/computation, external HTTPS API, or server-side Chat/CLI tools | `frontend/` + `backend/service.py` + `tools.json` | `"custom_service"` | `adt-frontend` + `adt-backend` |
-| Workflows, stateful business logic, persistent entities, audit history, timers, or `secret_slots` connectors | `frontend/` + `trx/` (+ optional `tools.json`) | `"trx_namespace"` | `adt-frontend` + `adt-trx` |
+| Workflows, stateful business logic, persistent entities, audit history, timers, or secret-slot connectors | `frontend/` + `trx/` (+ optional `tools.json`) | `"trx_namespace"` | `adt-frontend` + `adt-trx` |
 
 > Need both a FastAPI service AND TRX persistence? Start with `backend.mode: "trx_namespace"` if persistence/events are primary, or deploy the `trx/` namespace alongside a UI that calls `/api/orgs/{org}/plugins/{id}/trx/*`.
 
@@ -45,5 +45,5 @@ Use this skill as the **orchestrator** when building, testing, packaging, or dep
 ## 3. Security & Safety Rules
 
 - **Never read, print, or copy** `~/.config/adt-plugin/token`, `~/.config/trx/token`, or `~/.config/adt/token`.
-- **Never hardcode secrets** in `adt-plugin.json`, `frontend/`, `backend/service.py`, or `trx/` — use TRX v2 `secret_slots` (`<slot_name>__<KEY>`).
+- **Never hardcode secrets** in `adt-plugin.json`, `frontend/`, `backend/service.py`, or `trx/` — use TRX Secrets V3 (`secrets: { <slot>: <group> }` in `plugin.yaml`, injected as `<slot>__<VAR>`).
 - **Respect org isolation:** every `plugin_id` is scoped to one `org_id`; TRX namespaces must match `custom__org__<org_id>__<plugin_id>`; custom permissions must be prefixed `plugin_<plugin_id>`.
