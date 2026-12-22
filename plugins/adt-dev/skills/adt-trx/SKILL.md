@@ -23,9 +23,9 @@ TRX2 is ADT-Control's event-sourced state engine.
 
 ## 2. Read the Right Reference Before Writing Code
 
-- **Namespace naming, `StateNode` entities, components & indexes:** [references/namespace-and-entities.md](references/namespace-and-entities.md)
-- **`EventType`s & `InputNode`s (API & timers):** [references/events-and-inputs.md](references/events-and-inputs.md)
-- **`flows/manifest.yaml` & V8 JS policies (`onEvent`):** [references/flows-and-policies.md](references/flows-and-policies.md)
+- **Namespace naming, ACL principal types (`perm/`, `svc/`, `user/`, `public/`, `ns/`), `StateNode` entities, components & indexes:** [references/namespace-and-entities.md](references/namespace-and-entities.md)
+- **`EventType`s, `InputNode`s (API, timers & cross-namespace `ns/` admission):** [references/events-and-inputs.md](references/events-and-inputs.md)
+- **`flows/manifest.yaml`, cross-namespace `read_nodes` / emits & V8 JS policies (`onEvent`):** [references/flows-and-policies.md](references/flows-and-policies.md)
 - **`ConnectNode`s, Python plugins & Secrets V3 (`secrets:`):** [references/connect-and-secrets.md](references/connect-and-secrets.md)
 - **Validating, deploying, testing & calling via `adt-control` TRX proxy:** [references/trx-deploy-and-test.md](references/trx-deploy-and-test.md)
 
@@ -37,6 +37,10 @@ TRX2 is ADT-Control's event-sourced state engine.
 
 1. **Strict custom namespace ID:** Must be `custom__org__<org_id>__<plugin_id>` so `adt-control`'s `TrxPluginBridge` allows proxying `/api/orgs/{org}/plugins/{id}/trx/*`.
 2. **Start new namespaces at `version: 0`** (or keep local `version` synced with the server via `trx sync` before redeploying).
-3. **Never use deprecated `role/` ACL prefixes** — always use `perm/org:<org_id>/<role>/a:<action>` or `svc/<service_account_id>`.
-4. **Always run `trx validate --dir <path>/trx`** before `trx deploy`.
-5. **Keep StateNode policies pure & deterministic:** no network calls inside StateNode JS policies (all I/O goes in a `ConnectNode` Python plugin).
+3. **Never use deprecated `role/` ACL prefixes** — always use typed principals (`perm/org:<org_id>/<role>/a:<action>`, `svc/<service_account_id>`, `user/<email>`, `public/<org_id>/<sub_or_*>`, `public_perm/<org_id>/<res>/<act>`, or `ns/<namespace_pattern>[@<signer>]`).
+4. **Cross-namespace access is static & dual-consent (`ns/`):**
+   - **Events (`<target_ns>:<event>`):** caller declares `output_event_types` (`"<target_ns>:<event>"`, `"*:<event>"`, or `"*:*"`); target `InputNode.allowed_sources` must explicitly include `ns/<caller_ns>[@<signer>]` (`"*"` never matches cross-namespace callers).
+   - **Lookups (`read_nodes`):** caller declares `read_nodes` (`state_node_type: "<target_ns>:<StateNodeType>"`) on `StateNode` or `ConnectNode` inputs; target `namespace.yaml` `acls.read_roles` must explicitly include `ns/<caller_ns>[@<signer>]` (fail-closed when `read_roles` is empty; cross-namespace `write_nodes` is forbidden).
+   - **Default attestation:** `ns/<pattern>` requires `release_manager` Ed25519 attestation by default; use `@any` / `@unsigned` only for exact non-wildcard dev/staging namespaces. Never put `ns/` in `acls.admin_roles`.
+5. **Always run `trx validate --dir <path>/trx`** before `trx deploy`.
+6. **Keep StateNode policies pure & deterministic:** no network calls inside StateNode JS policies (all I/O goes in a `ConnectNode` Python plugin).

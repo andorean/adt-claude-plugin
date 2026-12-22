@@ -246,6 +246,73 @@ def _is_valid_dotted_plugin_name(name: str) -> bool:
     return True
 
 
+def _validate_ns_grant(entry: str) -> Optional[str]:
+    """Validate a 'ns/<namespace_pattern>[@<signer>]' cross-namespace ACL entry."""
+    raw = str(entry or "").strip()
+    if not raw.startswith("ns/"):
+        return f"namespace grant {entry!r} must start with 'ns/'"
+    rest = raw[3:]
+    if not rest:
+        return f"namespace grant {entry!r} is missing namespace pattern"
+    if "@" in rest:
+        pattern, signer_spec = rest.split("@", 1)
+        has_at = True
+    else:
+        pattern, signer_spec = rest, ""
+        has_at = False
+    pattern = pattern.strip()
+    signer_spec = signer_spec.strip()
+    if not pattern:
+        return f"namespace grant {entry!r} has empty namespace pattern"
+    if any(ch in pattern for ch in (" ", "\t", "\r", "\n", "/", ":")):
+        return f"namespace grant {entry!r} has invalid characters in namespace pattern {pattern!r}"
+    is_wildcard = pattern.endswith("*")
+    prefix = pattern[:-1] if is_wildcard else pattern
+    if "*" in prefix:
+        return f"namespace grant {entry!r} allows '*' only as a trailing prefix wildcard"
+
+    signer_kind = "release_manager"
+    run_by = ""
+    allow_unsigned = False
+    if has_at:
+        if not signer_spec:
+            return f"namespace grant {entry!r} has empty signer constraint after '@'"
+        if signer_spec == "release_manager":
+            signer_kind = "release_manager"
+        elif signer_spec == "trx_self":
+            signer_kind = "trx_self"
+        elif signer_spec in ("any", "unsigned"):
+            signer_kind = "any"
+            allow_unsigned = True
+        elif signer_spec.startswith("svc/"):
+            svc_id = signer_spec[4:]
+            if not svc_id or any(ch in svc_id for ch in (" ", "\t", "\r", "\n", "@")):
+                return f"namespace grant {entry!r} has invalid svc/ signer {signer_spec!r}"
+            signer_kind = ""
+            run_by = signer_spec
+        elif signer_spec.startswith("user/"):
+            email = signer_spec[5:]
+            if not email or any(ch in email for ch in (" ", "\t", "\r", "\n")):
+                return f"namespace grant {entry!r} has invalid user/ signer {signer_spec!r}"
+            signer_kind = "user"
+            run_by = signer_spec
+        else:
+            return (
+                f"namespace grant {entry!r} has unsupported signer constraint {signer_spec!r} "
+                "(allowed: release_manager, trx_self, svc/<id>, user/<email>, any, unsigned)"
+            )
+
+    if is_wildcard:
+        if allow_unsigned or signer_kind == "user":
+            return (
+                f"namespace grant {entry!r}: wildcard pattern cannot be combined with "
+                f"@{signer_spec} (requires signed service attestation)"
+            )
+        if pattern == "*" and not run_by.startswith("svc/"):
+            return f"namespace grant {entry!r}: unscoped ns/* requires an explicit @svc/<run_by> signer pin"
+    return None
+
+
 def validate_bundle(bundle: Dict[str, Any]) -> List[str]:
     """Validate a parsed Bundle dict for routing, policy, component, connector, and plugin consistency."""
     errs: List[str] = []
@@ -265,6 +332,44 @@ def validate_bundle(bundle: Dict[str, Any]) -> List[str]:
             if sp not in policies_map:
                 errs.append(f"policy script not found: {sp}")
 
+    def check_read_nodes(owner_label: str, grants: Any) -> None:
+        for rn in grants or []:
+            st_type = str((rn or {}).get("state_node_type") or "").strip()
+            if not st_type:
+                errs.append(f"{owner_label} read_nodes has empty state_node_type")
+                continue
+            if ":" in st_type:
+                ns_part, node_part = st_type.split(":", 1)
+                if not ns_part.strip() or not node_part.strip():
+                    errs.append(
+                        f"{owner_label} read_nodes has invalid cross-namespace state_node_type {st_type!r}"
+                    )
+                continue
+            sn_target = state_nodes.get(st_type)
+            if sn_target is None:
+                errs.append(f"{owner_label} read_nodes references undefined state node: {st_type}")
+                continue
+            target_comps = {
+                (c or {}).get("component_id", "")
+                for c in ((sn_target or {}).get("components") or [])
+            }
+            for cid in (rn or {}).get("components") or []:
+                if cid not in target_comps:
+                    errs.append(
+                        f"{owner_label} read_nodes references undefined component {cid} on state node {st_type}"
+                    )
+
+    acls_cfg = ((bundle.get("config") or {}).get("acls") or {})
+    for field_name in ("read_roles", "write_roles"):
+        for entry in acls_cfg.get(field_name) or []:
+            if str(entry or "").strip().startswith("ns/"):
+                ns_err = _validate_ns_grant(str(entry))
+                if ns_err:
+                    errs.append(f"acls.{field_name}: {ns_err}")
+    for entry in acls_cfg.get("admin_roles") or []:
+        if str(entry or "").strip().startswith("ns/"):
+            errs.append(f"acls.admin_roles cannot contain cross-namespace entry {entry!r}")
+
     if isinstance(manifest, dict):
         for sni in manifest.get("state_nodes") or []:
             sn_type = (sni or {}).get("state_node_type", "")
@@ -283,6 +388,7 @@ def validate_bundle(bundle: Dict[str, Any]) -> List[str]:
                         f"manifest state node {sn_type} references undefined input event: {et}"
                     )
                 check_policy_paths((binding or {}).get("policies"))
+                check_read_nodes(f"state node {sn_type} input {et}", (binding or {}).get("read_nodes"))
                 if sn_def is not None:
                     for rc in (binding or {}).get("read_components") or []:
                         if rc not in comps:
@@ -307,11 +413,17 @@ def validate_bundle(bundle: Dict[str, Any]) -> List[str]:
                         f"manifest connect node {cn_type} references undefined input event: {et}"
                     )
                 check_policy_paths((binding or {}).get("policies"))
+                check_read_nodes(f"connect node {cn_type} input {et}", (binding or {}).get("read_nodes"))
 
     for name, in_def in input_nodes.items():
         for et in (in_def or {}).get("input_events") or []:
             if not routes.get(et):
                 errs.append(f"input node {name} emits event {et} which has no receivers")
+        for src in (in_def or {}).get("allowed_sources") or []:
+            if str(src or "").strip().startswith("ns/"):
+                ns_err = _validate_ns_grant(str(src))
+                if ns_err:
+                    errs.append(f"input node {name} allowed_sources: {ns_err}")
 
     for name, cn_def in connect_nodes.items():
         tc = (cn_def or {}).get("target_connector") or {}

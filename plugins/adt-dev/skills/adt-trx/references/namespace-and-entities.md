@@ -21,7 +21,35 @@ acls:
 ```
 
 - New namespaces start at `version: 0`; `trx deploy` commits `v1` and writes `version: 1` back into local `namespace.yaml`.
-- Never use `role/...` prefixes in `acls` — always use `perm/org:<org_id>/<role>/a:<action>` or `svc/<sa_id>`.
+- Never use `role/...` prefixes in `acls`. Use typed principals:
+
+### Supported ACL Principal Types (`acls` & `InputNode.allowed_sources`)
+
+| Prefix | Matches | Valid In | Example |
+|---|---|---|---|
+| `perm/<permission>` | Workforce `auth-matic` permission or group | `read_roles`, `write_roles`, `admin_roles`, `allowed_sources` | `perm/org:andorean/operator/a:write` |
+| `svc/<client_id>` | OAuth2 `client_credentials` service account | `read_roles`, `write_roles`, `admin_roles`, `allowed_sources` | `svc/sa__org__andorean__sync` |
+| `user/<email>` | Workforce human user | `read_roles`, `write_roles`, `admin_roles`, `allowed_sources` | `user/alice@andorean.com` |
+| `public/<org_id>/<sub_or_*>` | Customer/public user in `<org_id>` | `read_roles`, `write_roles`, `allowed_sources` *(never `admin_roles`)* | `public/andorean/*` |
+| `public_perm/<org_id>/<res>/<act>` | Public user permission/group in `<org_id>` | `read_roles`, `write_roles`, `allowed_sources` *(never `admin_roles`)* | `public_perm/andorean/orders/write` |
+| `ns/<ns_pattern>[@<signer>]` | Peer TRX namespace (cross-namespace caller) | `read_roles` *(cross-ns lookups)*, `allowed_sources` *(cross-ns events)* — **never `admin_roles`** | `ns/org__andorean__checkout` |
+
+### Namespace-Wide ACL for Cross-Namespace Lookups (`acls.read_roles`)
+To allow another TRX namespace to read your `StateNode` components and secondary indexes via `read_nodes`, add an explicit `ns/...` entry to `namespace.yaml` `acls.read_roles`:
+
+```yaml
+acls:
+  read_roles:
+    - "perm/org:andorean/plugin_inventory/a:read"
+    - "ns/org__andorean__checkout"                           # Release-Manager-signed only (default)
+    - "ns/org__andorean__billing@svc/release-manager-prod"   # exact RM signing key
+    - "ns/org__andorean__*"                                  # org wildcard (signed RM only)
+    - "ns/custom__org__andorean__dev_tool@any"               # dev/unsigned opt-in (exact ID only)
+```
+
+- **Fail-closed:** An empty `read_roles: []` denies all cross-namespace lookups (even though it is open to authenticated external HTTP readers).
+- **Signer constraints (`@<signer>`):** omitting `@<signer>` defaults to `release_manager` Ed25519 deploy attestation. Supported explicit values: `@release_manager`, `@svc/<run_by>`, `@trx_self`, `@user/<email>`, and `@any` / `@unsigned` (dev only; cannot be combined with `*` wildcards). Unscoped `ns/*` requires `@svc/<run_by>`.
+- **Read-only boundary:** `acls.read_roles` grants read-only access across all `StateNode`s and indexes in the namespace; cross-namespace state mutations must go through cross-namespace events into an `InputNode`.
 
 ## 2. `StateNode` (`state/<entity>/state.yaml` + `types.ts`)
 

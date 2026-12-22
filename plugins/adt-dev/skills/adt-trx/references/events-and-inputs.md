@@ -50,3 +50,23 @@ input_events:
 ```
 
 Every externally sent event must be listed in at least one `InputNode`'s `input_events[]`, and the caller must satisfy `allowed_sources` (plus namespace `acls.write_roles`).
+
+### Cross-Namespace Event InputNode (`ns/<caller_ns>[@<signer>]`)
+Cross-namespace emits (`"<target_ns>:<event>"`) **always** enter through a request `InputNode` on the target namespace — peer namespaces can never inject straight into internal `StateNode`s or `ConnectNode`s:
+
+```yaml
+input_node_type: peer_reservations
+name: Peer Namespace Reservations
+description: "Accepts stock.reserve events from Release-Manager-signed peer namespaces."
+allowed_sources:
+  - "ns/org__andorean__checkout"                           # requires release_manager attestation (default)
+  - "ns/org__andorean__ops@svc/release-manager-prod"       # pinned to exact RM signer
+  - "ns/custom__org__andorean__checkout_dev@any"           # exact dev/unsigned opt-in (staging only)
+input_events:
+  - stock.reserve
+```
+
+- **Bare `"*"` never matches cross-namespace callers:** Existing `InputNode`s with `allowed_sources: ["*"]` remain closed to other namespaces until an explicit `ns/...` entry is added.
+- **No duplicate `acls.write_roles` needed:** Cross-namespace emit authorization is scoped strictly to the receiving `InputNode`'s `input_events`.
+- **Multiple `InputNode`s for one event:** You may separate external human API ingress (`api/input.yaml`) from peer namespace ingress (`peers/input.yaml`) for the same event — the worker checks all matching `InputNode`s.
+- **Lineage:** Received events have `event.sender = "ns:<caller_ns>:state:<Node>"` (or `connect:<Node>`) and inherit `event.owner` for audit/row-level checks (never as ambient privilege).
